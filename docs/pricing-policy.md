@@ -232,3 +232,78 @@ consumption:
    either direction, both parts present and eligible); cost = sum of the two
    parts, each with its own fees and discounts. Unlinked `OFFERTA_SINGOLA=NO`
    offers stay excluded.
+
+### Gas engine: as implemented (phase 3, `bestbill.core.gas`)
+`compare_gas(offers, GasConsumptionProfile, indices, params, scenario, …)`
+returns a `GasComparison` (`GasOfferResult` list, `GasAssumptions`, excluded).
+Electricity `compare()` and all its models are unchanged (OpenAPI unchanged).
+- **Inputs**: 12 consecutive months of Smc; `indices` = `{"psv": …, "psbil": …}`
+  monthly €/Smc series (`CatalogStore.index_series`); `GasRegulatedParameters`
+  (cpr, grad, qvd_f_d, qvd_v_d from `gas_mlibero`/`gas_placet`, `ccr_eur_smc`
+  from `gas_manual`; `from_mapping` merges the store dicts).
+- **Eligibility**: as electricity (domestic, residency, geo, validity window via
+  `bestbill.clock`, CONSUMO_MIN/MAX on annual Smc; `0` = no upper limit), plus:
+  non-gas offers excluded; `single_fuel=False` offers excluded ("offerta
+  disponibile solo in abbinamento luce+gas") unless `include_dual_only`
+  (used internally by the dual comparison). The same dual-only exclusion now
+  applies to electricity `compare()` (new `include_dual_only=False` argument);
+  no existing electricity offer is affected since none had `single_fuel=False`
+  before phase 2. An offer declaring CCR/CPR/GRAD/QVD whose parameter is
+  missing is excluded ("parametro regolato mancante: …"). A variable offer
+  whose index series is empty is excluded ("PSV/Psbil non disponibile …").
+- **Cost** = energy + `per_kwh_extras` (commercial quota 02/04 × Smc) + fixed
+  fee + regulated components + one-off − unconditional discounts. Energy: fixed
+  = price × Smc with marginal tiers on annual Smc; variable = Σ Smc_m ×
+  (index_m) + spread (tiers on annual Smc). No losses.
+- **Breakdown mapping** (`CostBreakdown` reused): `energy`; `fixed_fees` = €/yr
+  fee; `per_kwh_extras` = commercial quota (per Smc); `power_fee` = 0;
+  **`dispatching` = regulated components** (CPR, GRAD, QVD fissa/variabile, CCR:
+  the gas analogue of a regulated pass-through; `regulated_components_eur`
+  gives the detail by key `ccr|cpr|grad|qvd_f|qvd_v`; QT 06/07 add 0);
+  `one_off`; `discounts`; `total`. Front ends should label `dispatching` as
+  "componenti regolate" for gas.
+- **estimated_components**: `["ccr"]` on each result declaring code 03 (and
+  on `GasAssumptions.estimated_components` as the union) because CCR is a
+  manual value, not open data.
+- **Discounts**: percent applies to the whole energy amount of the cost (price,
+  or index + spread for variable, as electricity); the *display* after-discount
+  price uses the listed price/spread only. €/Smc discounts reuse the €/kWh
+  logic (bands, `DURATA`); €/yr and one-off with instalments as electricity;
+  €/kW-year and €/kWh units are not gas units and stay display-only.
+  Conditional discounts are listed, not counted; `applied_discounts` as electricity.
+- **Display fields**: `energy_price_eur_smc` (listed: price, or spread),
+  `energy_price_after_discounts_eur_smc`, `energy_discount_pct`,
+  `energy_price_kind` = `fixed` | `index_spread`, `index` = `psv` | `psbil`
+  (`None` for fixed), `eur_per_smc_effective`.
+- **Scenarios**: Historical / Scaled / Flat apply to the gas index; a Flat value
+  applies to PSV and Psbil alike. Missing months are substituted like PUN
+  (latest earlier month, else latest) and reported per index in
+  `GasAssumptions.substituted_index_months`.
+- **Statement** (Italian): "…se consumassi come in {period} e, per le offerte a
+  prezzo variabile, il PSV ripetesse l'andamento di quel periodo…" (Scaled:
+  "con una variazione del +N%", Flat: "restasse costante a 0,884 €/Smc");
+  cost label `GAS_COST_LABEL` = "costo vendita gas (IVA esclusa)".
+- **Break-even**: `break_even_index_eur_smc` + `break_even_status` (same three
+  statuses and semantics as the PUN break-even) against the cheapest eligible
+  fixed gas offer; k = total Smc (no losses); for a Psbil offer the number is a
+  Psbil value.
+- **Golden test**: `tests/test_gas_calculator.py::test_golden_portale_gas`
+  (Flat scenario 0.884114 €/Smc, 1,400 Smc, Milano, today pinned to 2026-12-12).
+
+### Dual-fuel engine: as implemented
+`compare_dual(offers, electricity_profile, gas_profile, pun, indices, params,
+electricity_scenario, gas_scenario, …)` takes a mixed offer list and returns a
+`DualComparison`; pure, one electricity pass + one gas pass.
+- `best_combination` (`DualPair`): cheapest eligible single-fuel electricity +
+  cheapest eligible single-fuel gas, any suppliers (`None` if either is empty).
+- `single_supplier`: per supplier (matched by `supplier_vat`; offers without
+  VAT take the VAT of an offer with the same accent/case/punctuation-folded
+  name, else the folded name) the cheapest single-fuel electricity + cheapest
+  single-fuel gas; ranked by total.
+- `linked_dual`: `dual_partner_ids` pairs (either direction, both parts eligible
+  on their own; parts may be single-fuel or dual-only); total = sum of the
+  parts, each with its own fees and discounts; a pair with an ineligible part is
+  dropped; ranked by total.
+- `delta_vs_best_combination_eur` = pair total − best combination total (negative
+  if a pair beats it). The result also carries both assumptions
+  (`electricity_assumptions`, `gas_assumptions`) and both excluded lists.
