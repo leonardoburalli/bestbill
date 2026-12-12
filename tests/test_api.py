@@ -74,14 +74,9 @@ def test_catalog_meta(client):
 
 
 def test_catalog_meta_stale_when_old(catalog_dir, monkeypatch):
-    import bestbill.api.catalog_source as cs
+    from datetime import date
 
-    class FakeDate(cs.date):
-        @classmethod
-        def today(cls):
-            return cls(2030, 1, 1)
-
-    monkeypatch.setattr(cs, "date", FakeDate)
+    monkeypatch.setattr("bestbill.clock.today", lambda: date(2030, 1, 1))
     with make_client(catalog_dir) as c:
         meta = c.get("/api/catalog/meta").json()
     assert meta["stale"] is True and meta["age_days"] > 3

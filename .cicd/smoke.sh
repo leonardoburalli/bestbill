@@ -6,6 +6,9 @@ source "$(dirname "$0")/lib.sh"
 
 OUT_DIR="${1:-build/smoke}"
 
+# Fixtures are a dated snapshot: pin "today" so offer validity is stable.
+export BESTBILL_TODAY="${BESTBILL_TODAY:-2026-09-28}"
+
 step "Smoke: build a catalogue from the ARERA fixtures" \
   uv run bestbill catalog build \
     --placet tests/fixtures/arera/placet.csv \

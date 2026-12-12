@@ -23,6 +23,7 @@ from typing import Any
 
 import httpx
 
+from bestbill import clock
 from bestbill.catalog.store import CatalogStore
 from bestbill.core.models import Offer, PunSeries
 
@@ -72,7 +73,7 @@ class CatalogSnapshot:
     manifest: dict[str, Any]
 
     def age_days(self, today: date | None = None) -> int:
-        return ((today or date.today()) - self.snapshot_date).days
+        return ((today or clock.today()) - self.snapshot_date).days
 
 
 def load_snapshot(

@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Literal
 
+from bestbill import clock
 from bestbill.arera import policy
 from bestbill.core.bands import aggregate_to_structure, split_month_to_bands
 from bestbill.core.models import (
@@ -519,7 +520,7 @@ def compare(
     assumptions.
     """
     scenario = scenario if scenario is not None else Historical()
-    today = today if today is not None else date.today()
+    today = today if today is not None else clock.today()
     total_kwh = profile.total_kwh
 
     band_split_source: Literal["user", "standard"] = (
