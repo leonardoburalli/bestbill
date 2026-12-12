@@ -57,8 +57,8 @@ domestico / non domestico / condominio.
 |---|---|
 | `cpr`, `grad` | €/Smc, only for offers declaring codes 04 / 05 |
 | `qvd_f_d`, `qvd_v_d` | €/year and €/Smc (domestic), only for codes 09 / 10 |
-| `qt` | €/Smc transport; codes 06/07. **Open question:** the Regole include it both in the materia-gas line and in the network line |
-| CCR (`ccr_gj_*`) | **missing from the file** — offers declaring code 03 cannot be priced |
+| `qt` | €/Smc transport; codes 06/07 add **nothing** to the vendita line (verified: it is billed in the network line only) |
+| CCR (`ccr_gj_*`) | **missing from the file**; derived from the Portale as 0.02516 €/Smc (Dec 2026, see below) |
 | `tau1_*`, `tau3_*`, `st_*`, `vr_*`, `rs`, `ug*`, `gs`, `re`, `iva_*` | network, system charges and taxes: identical for every seller, excluded |
 
 No PCS or coefficient C conversion is needed: prices and parameters are
@@ -84,7 +84,8 @@ own bill); a dual offer's cost is the sum of its parts (INFERRED, to verify).
 |---|---|---|---|
 | 4G DIRETTO GAS FIX M24 CASA (`023827GSFML01XX2611W4GDD24831200`) — fixed 0.835 €/Smc, CCV 144 €/yr | 1,313.00 € | 0.835 × 1,400 + 144 = 1,313.00 € | exact |
 | A2A Easy Gas (`000294GSVML01XXA2AEasyG261134705`) — PSV + 0, CCV 150 €/yr | 1,387.76 € | 150 + PSV part | PSV part = **1,237.76 € (0.8841 €/Smc)** |
-| ON LINE PLUS GAS V2 (`044848GSVML02XX0000ONLINEPLUSGAS`) — PSV + 0.11, CCV 102 €/yr, regulated 03 CCR + 06 QTint + 07 QTpsv | 1,528.98 € | 102 + 154 + 1,237.76 = 1,493.76 € + regulated | regulated components add **35.22 € (0.02516 €/Smc)**; full QT (0.105 €/Smc) is **not** added. Split between CCR and QT pending |
+| ON LINE PLUS GAS V2 (`044848GSVML02XX0000ONLINEPLUSGAS`) — PSV + 0.11, CCV 102 €/yr, regulated 03 CCR + 06 QTint + 07 QTpsv | 1,528.98 € | 102 + 154 + 1,237.76 = 1,493.76 € + regulated | regulated components add **35.22 € (0.02516 €/Smc)**; full QT (0.105 €/Smc) is **not** added |
+| NO SPREAD GAS VAR (`014629GSVML01XXGNSPUDVAR2610SAGN`) — PSV + 0, 228 €/yr, regulated 03 CCR only | 1,500.98 € | 228 + 1,237.76 = 1,465.76 € + CCR | **CCR = 35.22 € (0.02516 €/Smc)**: the whole regulated amount of ON LINE PLUS, so QTint/QTpsv (06/07) add nothing to the vendita line |
 | Edison Dynamic Gas (`000190GSVML13XXLGSPGX001X14XXXX5`) — PSV + 0.055 (0–700) / 0.11 (>700), 99 €/yr | 1,449.18 € | 99 + 38.50 + 77.00 + 1,237.76 = 1,452.26 € | marginal tiers confirmed (flat would give 1,490.76); **3.08 € gap open** |
 
 The Portale prices variable offers with **forward** PSV quotes weighted by

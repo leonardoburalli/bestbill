@@ -210,10 +210,12 @@ seller and excluded, as for electricity.
   Edison Dynamic Gas within 0.2%). CONSUMO_MIN/MAX are eligibility limits on
   annual Smc.
 - Regulated components (`ComponentiRegolate`): CPR (04), GRAD (05) and QVD
-  (09/10) priced from `PO_Parametri_G`. **Offers declaring CCR (03) are
-  excluded** (no CCR value in the open data). **QT (06/07) offers are
-  excluded until verified** against the Portale (possible double count with
-  the network line).
+  (09/10) priced from `PO_Parametri_G`. QT (06/07) adds nothing to the
+  compared cost (verified: billed in the network line only). CCR (03) is
+  not in the open data: priced with a manually maintained value
+  (`ccr_eur_smc`, 0.02516 €/Smc derived from the Portale in Dec 2026),
+  committed with its source and date, and flagged on the result as an
+  estimate.
 - Discounts, instalment bonuses, durations, geo limits, break-even (against
   PSV) and the after-discount price work as for electricity.
 - Fixed offers carrying an IDX code are excluded as inconsistent.

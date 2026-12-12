@@ -22,6 +22,11 @@ offers:
     name: ON LINE PLUS GAS V2   # PSV + 0.11, CCV 102 €/yr, ComponentiRegolate 03 CCR, 06 QTint, 07 QTpsv
     vendita_eur: 1528.98         # = 1493.76 without regulated components + 35.22 € (0.02516 €/Smc)
     tolerance_eur: 0.01
+  - code: 014629GSVML01XXGNSPUDVAR2610SAGN
+    name: NO SPREAD GAS VAR     # PSV + 0, CML 228 €/yr, ComponentiRegolate 03 CCR only
+    vendita_eur: 1500.98         # = 1465.76 + CCR 35.22 €
+    tolerance_eur: 0.01
+ccr_eur: 35.22                   # CCR for 1,400 Smc in Milano = 0.025157 €/Smc (not in open data)
 excluded_from_comparison:      # identical for every offer checked
   rete_eur: 364.39
   oneri_sistema_eur: 74.57
