@@ -11,6 +11,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+from bestbill import clock
 from bestbill.arera import policy
 from bestbill.arera.indices import parse_indices_file
 from bestbill.arera.mlibero import Excluded as MliberoExcluded
@@ -232,7 +233,7 @@ def build_catalog(
     snapshot_date: date | None = None,
     operators_path: str | Path | None = None,
 ) -> BuildResult:
-    snapshot_date = snapshot_date if snapshot_date is not None else date.today()
+    snapshot_date = snapshot_date if snapshot_date is not None else clock.today()
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     sqlite_path = out_dir / "catalog.sqlite"
