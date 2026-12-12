@@ -18,6 +18,10 @@ offers:
     name: Edison Dynamic Gas
     vendita_eur: 1449.18
     tolerance_eur: 3.50        # 3.08 € unexplained gap, see docs/arera-data-gas.md
+  - code: 044848GSVML02XX0000ONLINEPLUSGAS
+    name: ON LINE PLUS GAS V2   # PSV + 0.11, CCV 102 €/yr, ComponentiRegolate 03 CCR, 06 QTint, 07 QTpsv
+    vendita_eur: 1528.98         # = 1493.76 without regulated components + 35.22 € (0.02516 €/Smc)
+    tolerance_eur: 0.01
 excluded_from_comparison:      # identical for every offer checked
   rete_eur: 364.39
   oneri_sistema_eur: 74.57
