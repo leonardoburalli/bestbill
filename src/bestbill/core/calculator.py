@@ -48,6 +48,11 @@ _ITALIAN_MONTHS = {
 }
 
 
+#: Exclusion reason for ``single_fuel=False`` offers in a single-commodity
+#: comparison.
+DUAL_ONLY_REASON = "offerta disponibile solo in abbinamento luce+gas"
+
+
 def _italian_month_year(d: date) -> str:
     return f"{_ITALIAN_MONTHS[d.month]} {d.year}"
 
@@ -497,6 +502,7 @@ def compare(
     residency: Literal["resident", "non_resident"] = "resident",
     istat_comune: str | None = None,
     committed_power_kw: float = 3.0,
+    include_dual_only: bool = False,
 ) -> Comparison:
     """Compare offers against a 12-month consumption profile.
 
@@ -543,6 +549,8 @@ def compare(
     eligible: list[Offer] = []
     for offer in offers:
         reason = _is_eligible(offer, total_kwh, today, residency, comune)
+        if reason is None and not offer.single_fuel and not include_dual_only:
+            reason = DUAL_ONLY_REASON
         if reason is not None:
             excluded.append((offer.id, reason))
             continue
