@@ -1,7 +1,9 @@
 import { describeBreakEven } from '../lib/breakEven'
-import { ALL_IN_HINT, discountsFlag, durationInfo, energyPriceText, energyPriceView, formatDate, formatDuration, formatEur, formatEurPerKwh, instalmentDetail, longInstalmentNote } from '../lib/format'
+import { CCR_ESTIMATE_NOTE, discountsFlag, durationInfo, formatDate, formatDuration, formatEur, hasCcrEstimate, instalmentDetail, longInstalmentNote } from '../lib/format'
 import { normalizeOfferUrl } from '../lib/url'
-import type { Discount, OfferSource, PriceType, ResultItem } from '../types'
+import type { CostBreakdown, Discount, OfferSource, PriceType } from '../types'
+import { breakdownLabels, DISCOUNT_UNIT, isGasItem, itemView } from './commodity'
+import type { ResultLike } from './commodity'
 import { ClockIcon, ExternalIcon } from './icons'
 import { Badge } from './ui'
 
@@ -19,10 +21,10 @@ export function EnergyPrice({
   item,
   noteClassName = 'mt-0.5 block text-[0.7rem] font-normal leading-snug text-ink-soft',
 }: {
-  item: ResultItem
+  item: ResultLike
   noteClassName?: string
 }) {
-  const v = energyPriceView(item)
+  const v = itemView(item).price
   return (
     <>
       {v.main}
@@ -31,7 +33,7 @@ export function EnergyPrice({
   )
 }
 
-export function OfferBadges({ item }: { item: ResultItem }) {
+export function OfferBadges({ item }: { item: ResultLike }) {
   return (
     <span className="flex flex-wrap gap-1.5">
       <Badge tone={item.price_type === 'fixed' ? 'forest' : 'amber'}>{PRICE_LABEL[item.price_type]}</Badge>
@@ -42,7 +44,7 @@ export function OfferBadges({ item }: { item: ResultItem }) {
 
 /** Calm one-liner under the badges. Fixed price + months reads as a selling point (forest ink);
  *  everything else stays neutral. */
-export function OfferDuration({ item, className = '' }: { item: ResultItem; className?: string }) {
+export function OfferDuration({ item, className = '' }: { item: ResultLike; className?: string }) {
   const d = durationInfo(item)
   const lock = d.kind === 'months' && item.price_type === 'fixed'
   const flag = discountsFlag(item)
@@ -70,16 +72,19 @@ export function OfferDuration({ item, className = '' }: { item: ResultItem; clas
   )
 }
 
-/** Segnali che cambiano la lettura del costo: una tantum, sconti condizionati, dispacciamento stimato. */
-export function OfferFlags({ item }: { item: ResultItem }) {
+/** Segnali che cambiano la lettura del costo: una tantum, sconti condizionati, componente CCR stimata (gas). */
+export function OfferFlags({ item }: { item: ResultLike }) {
   const flags: string[] = []
-  if (item.one_off_fee_eur > 0) flags.push(`Costo una tantum ${formatEur(item.one_off_fee_eur)} già incluso`)
-  if (item.conditional_discounts.length > 0)
+  const oneOff = item.one_off_fee_eur ?? 0
+  const conditional = item.conditional_discounts ?? []
+  if (oneOff > 0) flags.push(`Costo una tantum ${formatEur(oneOff)} già incluso`)
+  if (conditional.length > 0)
     flags.push(
-      item.conditional_discounts.length === 1
+      conditional.length === 1
         ? '1 sconto con condizioni, non incluso'
-        : `${item.conditional_discounts.length} sconti con condizioni, non inclusi`,
+        : `${conditional.length} sconti con condizioni, non inclusi`,
     )
+  if (isGasItem(item) && hasCcrEstimate(item)) flags.push(CCR_ESTIMATE_NOTE.replace(/\.$/, ''))
   if (flags.length === 0) return null
   return (
     <ul className="mt-2 space-y-1 text-[0.8rem] leading-snug text-amber-ink">
@@ -93,7 +98,8 @@ export function OfferFlags({ item }: { item: ResultItem }) {
   )
 }
 
-export function OfferLink({ item, className = '' }: { item: ResultItem; className?: string }) {
+/** `what` ("luce" / "gas") serve a chi usa lo screen reader quando in una riga ci sono due link dello stesso fornitore. */
+export function OfferLink({ item, className = '', what }: { item: Pick<ResultLike, 'url' | 'supplier'>; className?: string; what?: string }) {
   const href = normalizeOfferUrl(item.url)
   if (!href) return <span className="text-sm text-ink-soft">Link non disponibile</span>
   return (
@@ -105,33 +111,36 @@ export function OfferLink({ item, className = '' }: { item: ResultItem; classNam
     >
       Vedi l'offerta
       <ExternalIcon size={15} />
-      <span className="sr-only"> di {item.supplier} (si apre in una nuova scheda)</span>
+      <span className="sr-only"> {what ? `${what} ` : ''}di {item.supplier} (si apre in una nuova scheda)</span>
     </a>
   )
 }
 
-export function BreakEvenText({ item }: { item: ResultItem }) {
+export function BreakEvenText({ item }: { item: ResultLike }) {
   const t = describeBreakEven(item)
   if (!t) return null
   return <p className="mt-1.5 text-[0.8rem] leading-snug text-ink-soft">{t}</p>
 }
 
-const BREAKDOWN: { key: keyof ResultItem['breakdown']; label: string; sign?: -1 }[] = [
-  { key: 'energy', label: 'Energia' },
-  { key: 'fixed_fees', label: 'Quota fissa di vendita (CCV)' },
-  { key: 'per_kwh_extras', label: 'Altri costi al kWh' },
-  { key: 'power_fee', label: 'Quota potenza' },
-  { key: 'dispatching', label: 'Dispacciamento' },
-  { key: 'one_off', label: 'Costi una tantum' },
-  { key: 'discounts', label: 'Sconti applicati', sign: -1 },
-]
+function breakdownRows(gas: boolean): { key: keyof CostBreakdown; label: string; sign?: -1 }[] {
+  const l = breakdownLabels(gas)
+  return [
+    { key: 'energy', label: l.energy },
+    { key: 'fixed_fees', label: 'Quota fissa di vendita (CCV)' },
+    { key: 'per_kwh_extras', label: l.per_kwh_extras },
+    { key: 'power_fee', label: 'Quota potenza' },
+    { key: 'dispatching', label: l.dispatching },
+    { key: 'one_off', label: 'Costi una tantum' },
+    { key: 'discounts', label: 'Sconti applicati', sign: -1 },
+  ]
+}
 
 function discountAmount(d: Discount): string {
   const n = d.amount.toLocaleString('it-IT', { maximumFractionDigits: 4 })
-  return `${n} ${d.unit}`.trim()
+  return `${n} ${DISCOUNT_UNIT[d.unit] ?? d.unit}`.trim()
 }
 
-export function AppliedDiscounts({ item }: { item: ResultItem }) {
+export function AppliedDiscounts({ item }: { item: ResultLike }) {
   const applied = item.applied_discounts
   const total = Math.abs(item.breakdown.discounts)
   return (
@@ -180,14 +189,16 @@ export function AppliedDiscounts({ item }: { item: ResultItem }) {
   )
 }
 
-export function OfferDetails({ item, id }: { item: ResultItem; id: string }) {
+export function OfferDetails({ item, id }: { item: ResultLike; id: string }) {
   const b = item.breakdown
+  const v = itemView(item)
+  const conditional = item.conditional_discounts ?? []
   return (
     <div id={id} className="grid gap-6 lg:grid-cols-2">
       <div>
         <h4 className="text-sm font-semibold">Come si compone il costo (IVA esclusa)</h4>
         <dl className="mt-2 divide-y divide-line/70 rounded-xl border border-line bg-card text-[0.95rem]">
-          {BREAKDOWN.filter((r) => b[r.key] !== 0 || r.key === 'energy').map((r) => (
+          {breakdownRows(v.gas).filter((r) => b[r.key] !== 0 || r.key === 'energy').map((r) => (
             <div key={r.key} className="flex justify-between gap-4 px-3.5 py-2">
               <dt>
                 {r.label}
@@ -204,13 +215,19 @@ export function OfferDetails({ item, id }: { item: ResultItem; id: string }) {
           </div>
         </dl>
         <p className="mt-2 text-[0.8rem] text-ink-soft">
-          Prezzo energia: {energyPriceText(item)}.{' '}
-          Costo medio tutto incluso: {formatEurPerKwh(item.eur_per_kwh_effective)}. {ALL_IN_HINT}
+          {v.priceLabel}: {v.price.main}
+          {v.price.note ? ` (${v.price.note})` : ''}.{' '}
+          Costo medio tutto incluso: {v.effective}. {v.allInHint}
         </p>
-        {energyPriceView(item).note && (
+        {v.price.note && (
           <p className="mt-1 text-[0.8rem] text-ink-soft">
-            Nel prezzo energia entrano solo gli sconti senza condizioni che riducono il prezzo al kWh. Gli sconti in
+            Nel {v.gas ? 'prezzo del gas' : 'prezzo energia'} entrano solo gli sconti senza condizioni che riducono il prezzo al {v.unit}. Gli sconti in
             euro all'anno o una tantum non ci sono, ma sono già compresi nel costo totale.
+          </p>
+        )}
+        {isGasItem(item) && hasCcrEstimate(item) && (
+          <p className="mt-1 text-[0.8rem] text-ink-soft">
+            {CCR_ESTIMATE_NOTE} Il valore non è tra i dati pubblici delle offerte: usiamo una stima che aggiorniamo noi.
           </p>
         )}
       </div>
@@ -242,11 +259,11 @@ export function OfferDetails({ item, id }: { item: ResultItem; id: string }) {
           </div>
         )}
 
-        {item.conditional_discounts.length > 0 && (
+        {conditional.length > 0 && (
           <div>
             <h4 className="text-sm font-semibold">Sconti con condizioni (non inclusi nel costo)</h4>
             <ul className="mt-1.5 space-y-2">
-              {item.conditional_discounts.map((d, i) => (
+              {conditional.map((d, i) => (
                 <li key={d.name + i} className="rounded-lg border border-amber-line bg-amber-soft px-3 py-2">
                   <p className="font-medium">
                     {d.name} <span className="tabular text-amber-ink">· {discountAmount(d)}</span>
@@ -257,7 +274,7 @@ export function OfferDetails({ item, id }: { item: ResultItem; id: string }) {
                       d.validity,
                       d.duration_months ? `per ${d.duration_months} mesi` : null,
                       d.consumption_from_kwh !== null || d.consumption_to_kwh !== null
-                        ? `consumi ${d.consumption_from_kwh ?? 0}${d.consumption_to_kwh !== null ? `–${d.consumption_to_kwh}` : '+'} kWh/anno`
+                        ? `consumi ${d.consumption_from_kwh ?? 0}${d.consumption_to_kwh !== null ? `–${d.consumption_to_kwh}` : '+'} ${v.unit}/anno`
                         : null,
                     ]
                       .filter(Boolean)

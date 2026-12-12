@@ -1,11 +1,11 @@
 import { lazy, Suspense } from 'react'
 import type { ApiError } from '../api'
 import type { useComparison } from '../hooks'
-import { formatEur, formatKwh } from '../lib/format'
-import { buildResultsCsv, downloadText } from '../lib/csv'
+import { formatEur, formatKwh, formatSmc } from '../lib/format'
+import { buildGasResultsCsv, buildResultsCsv, downloadText } from '../lib/csv'
 import { PAGE_SIZE } from './formState'
 import { formatMonthShort } from '../lib/months'
-import type { CompareFilters, CompareResponse, Scenario } from '../types'
+import type { CompareFilters, CompareResponse, GasCompareResponse, Scenario } from '../types'
 import AssumptionsStatement from './AssumptionsStatement'
 import BestOffer from './BestOffer'
 import ExcludedOffers from './ExcludedOffers'
@@ -18,18 +18,23 @@ import { btnQuiet, btnSecondary, Notice, Spinner } from './ui'
 
 const OfferChart = lazy(() => import('./OfferChart'))
 
-type Comparison = ReturnType<typeof useComparison>
+/** Luce e gas hanno lo stesso comportamento: qui contano solo stato e dati. */
+type Comparison = Omit<ReturnType<typeof useComparison>, 'data' | 'run' | 'loadMore'> & {
+  data: CompareResponse | GasCompareResponse | null
+}
 
 export interface ResultsSummary {
   start: string
   end: string
   totalKwh: number
+  totalSmc: number
   residency: 'resident' | 'non_resident'
   powerKw: number
   comune: string | null
 }
 
 export default function ResultsStep({
+  commodity,
   comparison,
   data,
   summary,
@@ -45,9 +50,10 @@ export default function ResultsStep({
   onRetry,
   onBack,
 }: {
+  commodity: 'electricity' | 'gas'
   comparison: Comparison
   /** Dati da mostrare (già filtrati dal chiamante se appartengono a un invio precedente). */
-  data: CompareResponse | null
+  data: CompareResponse | GasCompareResponse | null
   summary: ResultsSummary
   scenario: Scenario
   filters: CompareFilters
@@ -66,6 +72,7 @@ export default function ResultsStep({
   onBack: () => void
 }) {
   const { status, error, slow } = comparison
+  const gas = commodity === 'gas'
   const loading = status === 'loading'
   const filtersActive = !!(filters.price_type || filters.source || filters.min_duration_months || filters.max_duration_months)
 
@@ -81,11 +88,10 @@ export default function ResultsStep({
 
   const exportCsv = () => {
     if (!listData) return
-    downloadText(
-      `bestbill-offerte-${listData.snapshot_date}.csv`,
-      buildResultsCsv(listData.results, listData.assumptions),
-      'text/csv',
-    )
+    const csv = gas
+      ? buildGasResultsCsv((listData as GasCompareResponse).results, (listData as GasCompareResponse).assumptions)
+      : buildResultsCsv((listData as CompareResponse).results, (listData as CompareResponse).assumptions)
+    downloadText(`bestbill-offerte${gas ? '-gas' : ''}-${listData.snapshot_date}.csv`, csv, 'text/csv')
   }
 
   const live = loading
@@ -107,12 +113,13 @@ export default function ResultsStep({
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
         <div className="max-w-2xl">
           <h1 id="step-heading" tabIndex={-1} className="focus:outline-none font-display text-3xl font-semibold leading-tight tracking-tight sm:text-4xl">
-            Quanto spenderesti nei prossimi 12 mesi
+            Quanto spenderesti nei prossimi 12 mesi{gas ? ' con il gas' : ''}
           </h1>
           <p className="mt-2 text-[0.95rem] leading-relaxed text-ink-soft">
             Se consumassi come tra {formatMonthShort(summary.start)} e {formatMonthShort(summary.end)} (
-            {formatKwh(summary.totalKwh)} in 12 mesi), {summary.residency === 'resident' ? 'residente' : 'non residente'},{' '}
-            {summary.powerKw.toLocaleString('it-IT')} kW
+            {gas ? formatSmc(summary.totalSmc) : formatKwh(summary.totalKwh)} in 12 mesi),{' '}
+            {summary.residency === 'resident' ? 'residente' : 'non residente'}
+            {gas ? '' : `, ${summary.powerKw.toLocaleString('it-IT')} kW`}
             {summary.comune ? `, ${summary.comune}` : ''}.
           </p>
         </div>
@@ -140,6 +147,7 @@ export default function ResultsStep({
           </div>
 
           <ResultControls
+            commodity={commodity}
             scenario={scenario}
             filters={filters}
             busy={loading}

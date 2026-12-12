@@ -12,7 +12,7 @@ export default function Footer({ meta }: { meta: CatalogMeta | null }) {
           <p>
             Le offerte arrivano dal Portale Offerte di ARERA (PLACET e mercato libero).
             {meta?.snapshot_date && <> Ultimo aggiornamento: {formatDate(meta.snapshot_date)}.</>} I prezzi
-            all'ingrosso (PUN) sono quelli pubblicati mese per mese.
+            all'ingrosso (PUN per la luce, PSV e Psbil per il gas) sono quelli pubblicati mese per mese.
           </p>
           {meta?.attribution && <p className="mt-2">{meta.attribution}</p>}
           {meta && meta.sources.length > 0 && (
@@ -43,7 +43,7 @@ export default function Footer({ meta }: { meta: CatalogMeta | null }) {
             indipendente, non collegato ad ARERA né ai fornitori.
           </p>
           <p className="mt-2">
-            Il confronto riguarda solo la materia energia: non include IVA, costi di rete, oneri di sistema e
+            Il confronto riguarda solo la materia energia e la materia gas: non include IVA, costi di rete, oneri di sistema e
             imposte, uguali per tutte le offerte. È una simulazione dei prossimi 12 mesi che parte dai tuoi consumi passati: non è una previsione.
           </p>
         </section>
@@ -54,7 +54,7 @@ export default function Footer({ meta }: { meta: CatalogMeta | null }) {
           </h2>
           <p>
             I consumi che inserisci vengono usati in memoria per fare il calcolo e non vengono salvati né
-            registrati. Il file CSV di Portale Consumi viene letto nel tuo browser e non lascia il tuo dispositivo. Il sito non usa cookie e non richiede registrazione. Per contare le visite usiamo Vercel Web Analytics, in forma anonima e aggregata: i tuoi consumi non vengono mai inviati né salvati.
+            registrati. Il file CSV di Portale Consumi (solo per la luce) viene letto nel tuo browser e non lascia il tuo dispositivo. Il sito non usa cookie e non richiede registrazione. Per contare le visite usiamo Vercel Web Analytics, in forma anonima e aggregata: i tuoi consumi non vengono mai inviati né salvati.
           </p>
         </section>
       </div>

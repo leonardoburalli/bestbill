@@ -1,13 +1,14 @@
 import { Fragment, useState } from 'react'
-import { ALL_IN_HINT, formatEur, formatEurPerKwh, formatEurPerYear } from '../lib/format'
-import type { ResultItem } from '../types'
+import { formatEur, formatEurPerYear } from '../lib/format'
+import { itemView } from './commodity'
+import type { ResultLike } from './commodity'
 import { ChevronDownIcon } from './icons'
 import { BreakEvenText, EnergyPrice, OfferBadges, OfferDetails, OfferDuration, OfferFlags, OfferLink } from './OfferParts'
 import { useIsWide } from './useIsWide'
 
 const deltaText = (n: number) => (n <= 0.005 ? 'La più economica' : `+${formatEur(n)}`)
 
-export default function OfferList({ items, total }: { items: ResultItem[]; total?: number }) {
+export default function OfferList({ items, total }: { items: ResultLike[]; total?: number }) {
   const wide = useIsWide()
   // Sotto i 1280px la tabella ha meno spazio: "Rispetto alla migliore" passa sotto il costo
   // e i due prezzi al kWh si impilano in un'unica colonna.
@@ -29,7 +30,7 @@ export default function OfferList({ items, total }: { items: ResultItem[]; total
 }
 
 interface ListProps {
-  items: ResultItem[]
+  items: ResultLike[]
   /** Offers matching the filters: shown as "di N" next to the rank. */
   total?: number
   open: Set<string>
@@ -38,11 +39,16 @@ interface ListProps {
 
 function OfferTable({ items, total, open, toggle, roomy }: ListProps & { roomy: boolean }) {
   const columns = roomy ? 8 : 6
+  const first = items.length > 0 ? itemView(items[0]) : null
+  const gas = first?.gas ?? false
+  const unit = gas ? 'Smc' : 'kWh'
+  const priceLabel = gas ? 'Prezzo gas' : 'Prezzo energia'
+  const hint = first?.allInHint ?? ''
   return (
     <div className="overflow-hidden rounded-2xl border border-line bg-card">
       <table className="w-full border-collapse text-left">
         <caption className="sr-only">
-          Offerte ordinate per costo stimato nei prossimi 12 mesi, dalla più economica. Costo materia energia, IVA esclusa.
+          Offerte ordinate per costo stimato nei prossimi 12 mesi, dalla più economica. Costo {gas ? 'vendita gas' : 'materia energia'}, IVA esclusa.
         </caption>
         <thead>
           <tr className="border-b border-line bg-paper text-xs uppercase tracking-wide text-ink-soft">
@@ -55,18 +61,18 @@ function OfferTable({ items, total, open, toggle, roomy }: ListProps & { roomy: 
             {roomy && <th scope="col" className="px-3 py-3 text-right font-semibold">Rispetto alla migliore</th>}
             {roomy ? (
               <>
-                <th scope="col" className="px-3 py-3 text-right font-semibold">Prezzo energia</th>
+                <th scope="col" className="px-3 py-3 text-right font-semibold">{priceLabel}</th>
                 <th scope="col" className="px-3 py-3 text-right font-semibold">
-                  <abbr title={ALL_IN_HINT} className="cursor-help underline decoration-dotted underline-offset-4">Costo medio tutto incluso</abbr>
-                  <span className="sr-only">. {ALL_IN_HINT}</span>
+                  <abbr title={hint} className="cursor-help underline decoration-dotted underline-offset-4">Costo medio tutto incluso</abbr>
+                  <span className="sr-only">. {hint}</span>
                 </th>
               </>
             ) : (
               <th scope="col" className="px-3 py-3 text-right font-semibold">
-                Prezzi al kWh
+                Prezzi al {unit}
                 <span className="block text-[0.7rem] font-normal normal-case tracking-normal">
-                  <abbr title={ALL_IN_HINT} className="cursor-help underline decoration-dotted underline-offset-2">cosa sono?</abbr>
-                  <span className="sr-only">. {ALL_IN_HINT}</span>
+                  <abbr title={hint} className="cursor-help underline decoration-dotted underline-offset-2">cosa sono?</abbr>
+                  <span className="sr-only">. {hint}</span>
                 </span>
               </th>
             )}
@@ -80,6 +86,7 @@ function OfferTable({ items, total, open, toggle, roomy }: ListProps & { roomy: 
           {items.map((it) => {
             const isOpen = open.has(it.offer_id)
             const detailId = `t-detail-${it.offer_id}`
+            const v = itemView(it)
             return (
               <Fragment key={it.offer_id}>
                 <tr className={`align-top ${isOpen ? 'bg-paper/70' : 'hover:bg-paper/50'} border-b border-line/70`}>
@@ -106,14 +113,14 @@ function OfferTable({ items, total, open, toggle, roomy }: ListProps & { roomy: 
                   {roomy ? (
                     <>
                       <td className="px-3 py-4 text-right text-sm tabular"><span className="whitespace-nowrap"><EnergyPrice item={it} noteClassName="mt-0.5 ml-auto block max-w-[11rem] whitespace-normal text-[0.7rem] font-normal leading-snug text-ink-soft" /></span></td>
-                      <td className="whitespace-nowrap px-3 py-4 text-right text-sm font-medium tabular">{formatEurPerKwh(it.eur_per_kwh_effective)}</td>
+                      <td className="whitespace-nowrap px-3 py-4 text-right text-sm font-medium tabular">{v.effective}</td>
                     </>
                   ) : (
                     <td className="whitespace-nowrap px-3 py-4 text-right text-sm tabular">
-                      <span className="block text-[0.7rem] text-ink-soft">Prezzo energia</span>
+                      <span className="block text-[0.7rem] text-ink-soft">{priceLabel}</span>
                       <span className="block"><EnergyPrice item={it} noteClassName="mt-0.5 ml-auto block max-w-[11rem] whitespace-normal text-[0.7rem] font-normal leading-snug text-ink-soft" /></span>
                       <span className="mt-1.5 block text-[0.7rem] text-ink-soft">Costo medio tutto incluso</span>
-                      <span className="block font-medium">{formatEurPerKwh(it.eur_per_kwh_effective)}</span>
+                      <span className="block font-medium">{v.effective}</span>
                     </td>
                   )}
                   <td className="whitespace-nowrap px-3 py-4 text-right text-sm font-medium tabular">{formatEur(it.breakdown.fixed_fees)}</td>
@@ -157,6 +164,7 @@ function OfferCards({ items, total, open, toggle }: ListProps) {
       {items.map((it) => {
         const isOpen = open.has(it.offer_id)
         const detailId = `c-detail-${it.offer_id}`
+        const v = itemView(it)
         return (
           <li key={it.offer_id} className="rounded-2xl border border-line bg-card p-4">
             <div className="flex items-start justify-between gap-3">
@@ -176,12 +184,12 @@ function OfferCards({ items, total, open, toggle }: ListProps) {
             <OfferDuration item={it} className="mt-1.5" />
             <dl className="mt-3 grid grid-cols-2 gap-3 border-t border-dashed border-line pt-3 text-sm">
               <div>
-                <dt className="text-xs text-ink-soft">Prezzo energia</dt>
+                <dt className="text-xs text-ink-soft">{v.priceLabel}</dt>
                 <dd className="tabular font-medium"><EnergyPrice item={it} noteClassName="mt-0.5 block text-[0.7rem] font-normal leading-snug text-ink-soft" /></dd>
               </div>
               <div>
-                <dt className="text-xs text-ink-soft" title={ALL_IN_HINT}>Costo medio tutto incluso</dt>
-                <dd className="tabular font-medium">{formatEurPerKwh(it.eur_per_kwh_effective)}</dd>
+                <dt className="text-xs text-ink-soft" title={v.allInHint}>Costo medio tutto incluso</dt>
+                <dd className="tabular font-medium">{v.effective}</dd>
               </div>
               <div>
                 <dt className="text-xs text-ink-soft">CCV (quota fissa di vendita)</dt>
@@ -192,7 +200,7 @@ function OfferCards({ items, total, open, toggle }: ListProps) {
                 <dd className="tabular font-medium">{deltaText(it.delta_vs_best_eur)}</dd>
               </div>
             </dl>
-            <p className="mt-2 text-[0.75rem] leading-snug text-ink-soft">{ALL_IN_HINT}</p>
+            <p className="mt-2 text-[0.75rem] leading-snug text-ink-soft">{v.allInHint}</p>
             <BreakEvenText item={it} />
             <OfferFlags item={it} />
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2">

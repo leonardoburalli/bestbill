@@ -1,4 +1,5 @@
-import type { Scenario } from '../types'
+import type { IndexName, Scenario } from '../types'
+import { indexLabel } from './format'
 
 /** Mirrors core/models.py: Scaled.factor > 0, Flat.value >= 0 (€/kWh). */
 export const SCENARIO_LIMITS = {
@@ -9,16 +10,19 @@ export const SCENARIO_LIMITS = {
 const it = (n: number, d = 2) =>
   n.toLocaleString('it-IT', { minimumFractionDigits: 0, maximumFractionDigits: d })
 
-export function describeScenario(s: Scenario): string {
+/** Electricity by default (PUN, €/kWh); pass 'psv' / 'psbil' for gas (€/Smc). */
+export function describeScenario(s: Scenario, index: IndexName = 'pun'): string {
+  const L = indexLabel(index)
+  const unit = index === 'pun' ? '€/kWh' : '€/Smc'
   switch (s.kind) {
     case 'historical':
-      return 'PUN uguale a quello del periodo, mese per mese'
+      return `${L} uguale a quello del periodo, mese per mese`
     case 'scaled': {
       const pct = Math.round((s.factor - 1) * 100)
-      if (pct === 0) return 'PUN uguale a quello del periodo'
-      return `PUN del periodo ${pct > 0 ? '+' : '−'}${it(Math.abs(pct), 0)}% (×${it(s.factor)})`
+      if (pct === 0) return `${L} uguale a quello del periodo`
+      return `${L} del periodo ${pct > 0 ? '+' : '−'}${it(Math.abs(pct), 0)}% (×${it(s.factor)})`
     }
     case 'flat':
-      return `PUN costante a ${s.value.toLocaleString('it-IT', { minimumFractionDigits: 4, maximumFractionDigits: 4 })} €/kWh`
+      return `${L} costante a ${s.value.toLocaleString('it-IT', { minimumFractionDigits: 4, maximumFractionDigits: 4 })} ${unit}`
   }
 }

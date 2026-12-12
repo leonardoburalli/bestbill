@@ -11,7 +11,25 @@ with `schema_version` in `manifest.json` for its file format.
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-12
+
+Gas and "Luce e gas insieme".
+
 ### Added
+- Website: "Cosa vuoi confrontare?" — Luce, Gas or Luce e gas insieme. Gas
+  takes 12 months of Smc (manual entry, paste or sample household) and shows
+  the same analysis as electricity with PSV/Psbil wording, €/Smc prices,
+  regulated components and a note when the estimate includes the CCR value.
+- Website: "Luce e gas insieme" shows the cheapest combination of an
+  electricity and a gas offer, the cheapest pairs from a single supplier
+  (searchable, CSV export) and the dual offers linked in the ARERA data.
+- Gas offers in the catalogue (mercato libero and PLACET, households):
+  PSV/Psbil indices, consumption tiers, regulated components (CCR from a
+  dated manual value, CPR, GRAD, QVD; QT billed in the network line),
+  discounts, durations and geographic limits. Linked dual-fuel pairs are
+  imported for both commodities. Catalogue schema 4.
+- Gas and dual-fuel pricing engine, checked against six offers on the
+  Portale Offerte calculator (docs/arera-data-gas.md).
 - Gas comparison API: `POST /api/compare/gas` (Smc months, PSV/Psbil
   scenario, filters, search, pagination) and `GET /api/sample?commodity=gas`
   (synthetic gas household, `data/sample_gas.json`).
@@ -98,7 +116,8 @@ First public release.
   see `docs/deploy.md`.
 - CI for the Python package and the front end.
 
-[Unreleased]: https://github.com/leonardoburalli/bestbill/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/leonardoburalli/bestbill/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/leonardoburalli/bestbill/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/leonardoburalli/bestbill/compare/v1.0.1...v1.1.0
 [1.0.1]: https://github.com/leonardoburalli/bestbill/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/leonardoburalli/bestbill/releases/tag/v1.0.0

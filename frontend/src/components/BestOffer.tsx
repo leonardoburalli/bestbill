@@ -1,9 +1,11 @@
-import { ALL_IN_HINT, formatEur, formatEurPerKwh, formatEurPerMonth, formatEurPerYear } from '../lib/format'
-import type { ResultItem } from '../types'
+import { formatEur, formatEurPerMonth, formatEurPerYear } from '../lib/format'
+import { itemView } from './commodity'
+import type { ResultLike } from './commodity'
 import { TrophyIcon } from './icons'
 import { BreakEvenText, EnergyPrice, OfferBadges, OfferDuration, OfferFlags, OfferLink } from './OfferParts'
 
-export default function BestOffer({ item, next, filtered = false }: { item: ResultItem; next?: ResultItem; filtered?: boolean }) {
+export default function BestOffer({ item, next, filtered = false }: { item: ResultLike; next?: ResultLike; filtered?: boolean }) {
+  const v = itemView(item)
   return (
     <section
       aria-labelledby="h-best"
@@ -34,19 +36,19 @@ export default function BestOffer({ item, next, filtered = false }: { item: Resu
         <div className="md:text-right">
           <p className="font-display text-4xl font-semibold tabular sm:text-5xl">{formatEur(item.cost_eur)}</p>
           <p className="mt-1 text-sm text-ink-soft">
-            stima per i prossimi 12 mesi · materia energia, IVA esclusa
+            stima per i prossimi 12 mesi · {v.gas ? 'vendita gas' : 'materia energia'}, IVA esclusa
           </p>
           <dl className="mt-3 grid grid-cols-2 gap-x-5 gap-y-1 text-left md:ml-auto md:max-w-[19rem]">
             <div>
-              <dt className="text-xs text-ink-soft">Prezzo energia</dt>
+              <dt className="text-xs text-ink-soft">{v.priceLabel}</dt>
               <dd className="text-sm font-semibold tabular"><EnergyPrice item={item} noteClassName="mt-0.5 block text-xs font-normal leading-snug text-ink-soft" /></dd>
             </div>
             <div>
               <dt className="text-xs text-ink-soft">Costo medio tutto incluso</dt>
-              <dd className="text-sm font-semibold tabular">{formatEurPerKwh(item.eur_per_kwh_effective)}</dd>
+              <dd className="text-sm font-semibold tabular">{v.effective}</dd>
             </div>
           </dl>
-          <p className="mt-1 text-[0.8rem] leading-snug text-ink-soft md:ml-auto md:max-w-[19rem]">{ALL_IN_HINT}</p>
+          <p className="mt-1 text-[0.8rem] leading-snug text-ink-soft md:ml-auto md:max-w-[19rem]">{v.allInHint}</p>
           <div className="mt-3 rounded-xl border border-forest/30 bg-card/70 px-3.5 py-2.5 text-left md:ml-auto md:max-w-[19rem]">
             <p className="text-sm font-semibold text-forest-dark">Quota fissa di vendita (CCV)</p>
             <p className="mt-0.5 flex flex-wrap items-baseline gap-x-2 tabular">
