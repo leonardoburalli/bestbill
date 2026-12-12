@@ -11,6 +11,25 @@ with `schema_version` in `manifest.json` for its file format.
 
 ## [Unreleased]
 
+### Added
+- Gas comparison API: `POST /api/compare/gas` (Smc months, PSV/Psbil
+  scenario, filters, search, pagination) and `GET /api/sample?commodity=gas`
+  (synthetic gas household, `data/sample_gas.json`).
+- Dual-fuel comparison API: `POST /api/compare/dual` (best combination,
+  cheapest-per-supplier list, linked dual pairs).
+- Catalogue gas counts: `counts_by_commodity`, `dual_pairs` and
+  `gas_manual_parameters` (CCR, as-of date, stale flag) in `/api/catalog/meta`;
+  `GET /api/offers?commodity=gas|electricity`.
+- `bestbill catalog build --extra-mlibero` (repeatable) to import further
+  mercato libero XML files.
+
+### Changed
+- `/api/health` adds `gas_loaded` (omitted while no catalogue is loaded).
+- `/api/offers` items carry `commodity`, `single_fuel` and `dual_partner_ids`
+  when the `commodity` query parameter is given.
+- The compare endpoints share one body limit and one rate-limit bucket.
+- Gas endpoints answer 503 on a catalogue without gas (schema 3).
+
 ## [1.1.0] - 2026-10-05
 
 ### Added

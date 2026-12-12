@@ -129,12 +129,15 @@ class RateLimitMiddleware:
         path_limits: dict[str, int],
         trust_proxy: bool,
         window: float = 60.0,
+        shared_buckets: dict[str, str] | None = None,
     ) -> None:
         self.app = app
         self.per_minute = per_minute
         self.path_limits = path_limits
         self.trust_proxy = trust_proxy
         self.window = window
+        #: path -> bucket name, so several endpoints can share one limit.
+        self.shared_buckets = shared_buckets or {}
         self._hits: dict[tuple[str, str], deque[float]] = {}
 
     def _allow(self, key: tuple[str, str], limit: int, now: float) -> float | None:
@@ -150,7 +153,7 @@ class RateLimitMiddleware:
         return None
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        path = scope.get("path", "")
+        path: str = scope.get("path", "")
         if (
             scope["type"] != "http"
             or scope["method"] == "OPTIONS"
@@ -163,7 +166,9 @@ class RateLimitMiddleware:
         now = time.monotonic()
         checks = [(("all", ip), self.per_minute)]
         if path in self.path_limits:
-            checks.append(((path, ip), self.path_limits[path]))
+            checks.append(
+                ((self.shared_buckets.get(path, path), ip), self.path_limits[path])
+            )
         for key, limit in checks:
             wait = self._allow(key, limit, now)
             if wait is not None:

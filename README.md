@@ -190,15 +190,22 @@ BESTBILL_CATALOG_PATH=build/catalog/catalog.sqlite \
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| GET | `/api/health` | liveness; `catalog_loaded`, snapshot date and age |
-| GET | `/api/catalog/meta` | snapshot date, counts (included / excluded by reason), sources, licence, `stale` (> 3 days) |
-| GET | `/api/offers` | browse offers (`price_type`, `source`, `supplier`, `q`, `limit`, `offset`) |
+| GET | `/api/health` | liveness; `catalog_loaded`, `gas_loaded` (only with a loaded catalogue), snapshot date and age |
+| GET | `/api/catalog/meta` | snapshot date, `counts` (electricity: included / excluded by reason), `counts_by_commodity` (electricity + gas), `dual_pairs`, `gas_manual_parameters` (CCR, `as_of`, `stale` > 90 days), sources, licence, `stale` (> 3 days) |
+| GET | `/api/offers` | browse offers (`commodity` = `electricity` (default) or `gas`, `price_type`, `source`, `supplier`, `q`, `limit`, `offset`); with `commodity` given, items also carry `commodity`, `single_fuel`, `dual_partner_ids` |
 | GET | `/api/comuni?q=` | up to 20 comuni by name prefix (accent/case-insensitive), for autocomplete |
-| GET | `/api/sample` | the synthetic sample household's 12 months |
+| GET | `/api/sample` | the synthetic sample household's 12 months (`kwh`); `?commodity=gas` returns the gas one (`smc`, ~1,300 Smc/year, same months) |
 | POST | `/api/compare` | 12 months of kWh (+ optional F1/F2/F3), `residency`, `istat_comune`, `committed_power_kw`, `scenario`, `filters`, `top_n` → ranked offers + assumptions |
+| POST | `/api/compare/gas` | 12 months of Smc (0–100000), `residency`, `istat_comune`, `scenario` (applies to PSV/Psbil), `filters`, `search`, `top_n`, `offset` → ranked gas offers (`GasResultItem`) + gas assumptions; same ranking/search/pagination semantics as `/api/compare` |
+| POST | `/api/compare/dual` | `electricity` (kWh months, `committed_power_kw`) + `gas` (Smc months), shared `residency` / `istat_comune`, `scenario_electricity`, `scenario_gas`, `top_n`, `offset`, `search` (supplier name) → `best_combination`, `single_supplier` (paginated), `linked_dual` |
 
 `/api/compare`, `/api/offers` and `/api/catalog/meta` return 503 until a
-catalogue is loaded. Every compare response carries the assumptions (Italian
+catalogue is loaded; the gas endpoints (`/api/compare/gas`, `/api/compare/dual`,
+`/api/offers?commodity=gas`) also return 503 ("Offerte gas non disponibili nel
+catalogo.") on an older electricity-only (schema 3) catalogue. The three compare
+endpoints share the body limit (64 KB) and one rate-limit bucket; none logs
+consumption values. See [docs/pricing-policy.md](docs/pricing-policy.md#api-gas-and-dual-fuel)
+for the gas/dual semantics. Every compare response carries the assumptions (Italian
 statement, period, PUN months used or substituted, band-split source,
 scenario, cost label) and the catalogue snapshot date. `rank` and
 `delta_vs_best_eur` are computed over all eligible offers, before the

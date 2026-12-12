@@ -82,6 +82,13 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Mercato libero gas parameters CSV (PO_Parametri_Mercato_Libero_G_*"
         ".csv); defaults to --params-gas (identical files today)",
     )
+    build_parser.add_argument(
+        "--extra-mlibero",
+        action="append",
+        default=[],
+        help="Further mercato libero XML file(s) to import (repeatable), e.g. "
+        "the electricity side of dual-fuel offers",
+    )
     build_parser.add_argument("--out", required=True, help="Output directory")
     build_parser.add_argument(
         "--operators",
@@ -136,6 +143,7 @@ def _run_catalog_build(args: argparse.Namespace) -> int:
         mlibero_gas_path=args.mlibero_gas,
         params_gas_path=args.params_gas,
         params_ml_gas_path=args.params_ml_gas,
+        extra_mlibero_paths=args.extra_mlibero,
     )
     log.info(
         "Built %s: %d offers included, %d excluded",

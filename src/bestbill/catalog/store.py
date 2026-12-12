@@ -231,6 +231,14 @@ class CatalogStore:
         ).fetchall()
         return {r["nome_parametro"]: r["valore"] for r in rows}
 
+    def parameter_descriptions(self, source: str) -> dict[str, str]:
+        """``nome_parametro -> descrizione`` for one parameters source."""
+        rows = self._conn.execute(
+            "SELECT nome_parametro, descrizione FROM parameters WHERE source = ?",
+            (source,),
+        ).fetchall()
+        return {r["nome_parametro"]: r["descrizione"] or "" for r in rows}
+
     def suppliers(
         self, commodity: Commodity | None = Commodity.ELECTRICITY
     ) -> Sequence[str]:

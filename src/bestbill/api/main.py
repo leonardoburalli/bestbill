@@ -25,6 +25,9 @@ from bestbill.api.routes import router
 from bestbill.api.settings import Settings
 
 log = logging.getLogger(__name__)
+
+#: Endpoints that take consumption: same body limit, one shared rate bucket.
+COMPARE_PATHS = ("/api/compare", "/api/compare/gas", "/api/compare/dual")
 # httpx logs full request URLs at INFO; signed release-asset URLs carry
 # short-lived credentials, so keep it quiet.
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -138,12 +141,15 @@ def create_app(
     app.add_middleware(
         BodyLimitMiddleware,
         default_limit=settings.max_compare_body_bytes,
-        path_limits={"/api/compare": settings.max_compare_body_bytes},
+        path_limits=dict.fromkeys(COMPARE_PATHS, settings.max_compare_body_bytes),
     )
     app.add_middleware(
         RateLimitMiddleware,
         per_minute=settings.rate_limit_per_minute,
-        path_limits={"/api/compare": settings.compare_rate_limit_per_minute},
+        path_limits=dict.fromkeys(
+            COMPARE_PATHS, settings.compare_rate_limit_per_minute
+        ),
+        shared_buckets=dict.fromkeys(COMPARE_PATHS, "/api/compare"),
         trust_proxy=settings.trust_proxy,
     )
     if settings.cors_origins:
