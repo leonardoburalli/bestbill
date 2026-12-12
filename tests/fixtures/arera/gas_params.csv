@@ -1,0 +1,15 @@
+nome_parametro,valore,descrizione
+cpr,0.000000,Cpr
+grad,0.000000,GRAD
+gs,0.003907,Bonus gas. Per consumi annui <= 200.000 Smc
+iva_f1,0.100000,IVA
+qt,0.105049,"Trasporto (QT) con PCS 0,03852 GJ/Smc"
+qvd_f_d,55.390000,Quota Vendita al Dettaglio (parte fissa) DOMESTICO
+qvd_f_nd,55.390000,Quota Vendita al Dettaglio (parte fissa) NON DOMESTICO
+qvd_v_d,0.007946,Quota Vendita al Dettaglio DOMESTICO (parte variabile)
+qvd_v_nd,0.007946,Quota Vendita al Dettaglio NON DOMESTICO (parte variabile)
+rs,0.002788,Qualità (RS)
+st_a1,-0.230000,"Affidamento distributori gas (ST, VR)"
+tau1_cc1_a1,80.760000,Distribuzione (TAU1) contatore classe <G6 ambito NORD-OCCIDENTALE
+ug1,0.034837,Perequazione (UG1)
+vr_a1,0.070000,"Affidamento distributori gas (ST, VR)"

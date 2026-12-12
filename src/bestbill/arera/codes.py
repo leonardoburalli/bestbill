@@ -13,6 +13,9 @@ from enum import StrEnum
 
 __all__ = [
     "TipoMercato",
+    "TipoClienteGas",
+    "IdxPrezzoGas",
+    "ComponenteRegolataGas",
     "TipoCliente",
     "DomesticoResidente",
     "TipoOfferta",
@@ -34,6 +37,8 @@ class TipoMercato(StrEnum):
     """official"""
 
     LIBERO = "01"
+    GAS = "02"
+    DUAL = "03"  # never present in the open data
 
 
 class TipoCliente(StrEnum):
@@ -41,6 +46,44 @@ class TipoCliente(StrEnum):
 
     DOMESTICO = "01"
     NON_DOMESTICO = "02"
+
+
+class TipoClienteGas(StrEnum):
+    """official (docs/arera-data-gas.md): gas TIPO_CLIENTE has a third value."""
+
+    DOMESTICO = "01"
+    ALTRI_USI = "02"
+    CONDOMINIO_USO_DOMESTICO = "03"
+
+
+class IdxPrezzoGas(StrEnum):
+    """Gas IDX_PREZZO_ENERGIA. 14/15 official (PSV / Psbil monthly);
+    10/03 (PSV) and 11/04 (Psbil) bimonthly/quarterly *inferred* to use the
+    monthly series; 06 CMEM (tutela-linked) and 07 Pfor are excluded; 05 is
+    not documented for gas (excluded).
+    """
+
+    PSV_MENSILE = "14"
+    PSV_BIMESTRALE = "10"
+    PSV_TRIMESTRALE = "03"
+    PSBIL_MENSILE = "15"
+    PSBIL_BIMESTRALE = "11"
+    PSBIL_TRIMESTRALE = "04"
+    CMEM = "06"
+    PFOR = "07"
+    ALTRO_05 = "05"
+
+
+class ComponenteRegolataGas(StrEnum):
+    """official: ``ComponentiRegolate/CODICE`` for gas."""
+
+    CCR = "03"
+    CPR = "04"
+    GRAD = "05"
+    QT_INT = "06"
+    QT_PSV = "07"
+    QVD_FISSA = "09"
+    QVD_VARIABILE = "10"
 
 
 class DomesticoResidente(StrEnum):

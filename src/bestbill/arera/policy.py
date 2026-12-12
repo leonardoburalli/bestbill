@@ -35,6 +35,8 @@ import re
 from dataclasses import dataclass, field
 
 from bestbill.arera.codes import (
+    ComponenteRegolataGas,
+    IdxPrezzoGas,
     Macroarea,
     ScontoValidita,
     TipologiaFasce,
@@ -742,3 +744,110 @@ def build_consumption_tiers(
             return None, UNSUPPORTED_TIERED_PRICE_REASON
         previous_to = to_kwh if to_kwh is not None else float("inf")
     return tiers, None
+
+
+# --------------------------------------------------------------------------
+# Gas (docs/arera-data-gas.md, docs/pricing-policy.md "Gas")
+# --------------------------------------------------------------------------
+
+#: Exclusion reason: gas offer priced on the tutela (CMEM) or discounting it.
+GAS_TUTELA_REASON = "riferita al servizio di tutela gas (CMEM)"
+
+#: Exclusion reason: OFFERTA_SINGOLA=NO with no linked counterpart imported.
+DUAL_UNLINKED_REASON = "offerta solo congiunta senza offerta collegata"
+
+#: Exclusion reason: fixed-price gas offer that also carries an index.
+GAS_FIXED_WITH_INDEX_REASON = (
+    "offerta a prezzo fisso con indice di riferimento (incoerente)"
+)
+
+_GAS_IDX_TO_INDEX = {
+    IdxPrezzoGas.PSV_MENSILE: "psv",
+    IdxPrezzoGas.PSV_BIMESTRALE: "psv",
+    IdxPrezzoGas.PSV_TRIMESTRALE: "psv",
+    IdxPrezzoGas.PSBIL_MENSILE: "psbil",
+    IdxPrezzoGas.PSBIL_BIMESTRALE: "psbil",
+    IdxPrezzoGas.PSBIL_TRIMESTRALE: "psbil",
+}
+
+#: ``ComponentiRegolate/CODICE`` values a gas offer may declare.
+GAS_REGULATED_CODES = frozenset(c.value for c in ComponenteRegolataGas)
+
+#: Reference domestic gas customer (cliente tipo: 1,400 Smc/year) used for the
+#: build-time plausibility gate, and its plausible cost range (€/year).
+REFERENCE_CONSUMPTION_SMC = 1400.0
+GAS_PLAUSIBLE_MIN_EUR = 50.0
+GAS_PLAUSIBLE_MAX_EUR = 6000.0
+
+#: A manual gas parameter (CCR) older than this, relative to the snapshot
+#: date, makes the build warn.
+GAS_MANUAL_MAX_AGE_DAYS = 90
+
+
+def gas_idx_to_index(idx_code: str | None) -> tuple[str, None] | tuple[None, str]:
+    """Map a gas IDX_PREZZO_ENERGIA to ``"psv"``/``"psbil"``, or return the
+    exclusion reason."""
+    if idx_code is None:
+        return None, "IDX_PREZZO_ENERGIA mancante per offerta variabile gas"
+    if idx_code in _GAS_IDX_TO_INDEX:
+        return _GAS_IDX_TO_INDEX[IdxPrezzoGas(idx_code)], None
+    if idx_code == IdxPrezzoGas.CMEM:
+        return None, GAS_TUTELA_REASON
+    if idx_code == IdxPrezzoGas.PFOR:
+        return (
+            None,
+            "IDX_PREZZO_ENERGIA '07' (Pfor) non supportato: nessuna serie storica",
+        )
+    return None, f"IDX_PREZZO_ENERGIA non supportato per il gas: {idx_code!r}"
+
+
+def classify_gas_component(
+    macroarea: str, unita_misura: str, price_type: PriceType
+) -> tuple[str, None] | tuple[None, str]:
+    """Gas ComponenteImpresa roles: 01/01 fixed fee (€/year); 02/04
+    commercial quota (€/Smc, added to every Smc); 04/04 energy price (fixed)
+    or spread over the index (variable); 05/01 and 01/05 one-off.
+    """
+    if macroarea == Macroarea.QUOTA_FISSA_COMMERCIALE:
+        if unita_misura == UnitaMisura.EUR_ANNO:
+            return ComponentRole.FIXED_FEE, None
+        if unita_misura == UnitaMisura.EUR_UNA_TANTUM:
+            return ComponentRole.ONE_OFF, None
+    elif macroarea == Macroarea.QUOTA_VARIABILE_COMMERCIALE_ENERGIA:
+        if unita_misura == UnitaMisura.EUR_SMC:
+            return ComponentRole.PER_KWH_EXTRAS, None
+    elif macroarea == Macroarea.QUOTA_VENDITA_ENERGIA_SPREAD:
+        if unita_misura == UnitaMisura.EUR_SMC:
+            if price_type is PriceType.VARIABLE:
+                return ComponentRole.SPREAD, None
+            return ComponentRole.ENERGY_PRICE, None
+    elif macroarea == Macroarea.ONE_OFF and unita_misura == UnitaMisura.EUR_ANNO:
+        return ComponentRole.ONE_OFF, None
+    return None, (
+        f"combinazione MACROAREA/UNITA_MISURA non supportata per il gas: "
+        f"{macroarea!r}/{unita_misura!r}"
+    )
+
+
+def gas_estimated_cost_eur(
+    *,
+    price_type: PriceType,
+    energy_price: float,
+    spread: float,
+    energy_tiers: list[ConsumptionTier],
+    spread_tiers: list[ConsumptionTier],
+    extras_eur_smc: float,
+    fixed_fee_eur_year: float,
+    one_off_eur: float,
+    index_eur_smc: float,
+    smc: float = REFERENCE_CONSUMPTION_SMC,
+) -> float:
+    """Rough annual gas cost at ``smc`` for the build-time plausibility gate
+    ONLY (no discounts, no regulated components). The real gas calculator
+    lives in the engine (phase 3).
+    """
+    if price_type is PriceType.FIXED:
+        energy = band_value_eur(energy_price, energy_tiers, smc)
+    else:
+        energy = index_eur_smc * smc + band_value_eur(spread, spread_tiers, smc)
+    return energy + extras_eur_smc * smc + fixed_fee_eur_year + one_off_eur

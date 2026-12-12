@@ -81,3 +81,14 @@ def parse_parameters_file(path: str) -> Parameters:
     with open(path, "rb") as f:
         raw = f.read()
     return parse_parameters_bytes(raw)
+
+
+#: Regulated gas components priced from ``PO_Parametri_G`` (€/Smc, except
+#: ``qvd_f_d`` €/year). Network, system charges and taxes in the same file
+#: are identical for every seller and are ignored (docs/arera-data-gas.md).
+GAS_PARAMETER_NAMES = ("cpr", "grad", "qvd_f_d", "qvd_v_d")
+
+
+def gas_regulated_parameters(params: Parameters) -> dict[str, float]:
+    """The subset of a gas parameters file the catalogue keeps."""
+    return {n: params.values[n] for n in GAS_PARAMETER_NAMES if n in params.values}

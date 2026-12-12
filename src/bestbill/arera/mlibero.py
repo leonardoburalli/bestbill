@@ -23,11 +23,13 @@ from bestbill.arera.operators import Operator, website_domain, zero_pad_vat
 from bestbill.arera.parameters import Parameters
 from bestbill.core.models import (
     BandStructure,
+    Commodity,
     ConsumptionTier,
     CustomerType,
     Discount,
     DiscountUnit,
     GeoRestriction,
+    LossesMode,
     Offer,
     OfferSource,
     PriceType,
@@ -358,11 +360,21 @@ def _parse_period_duration(sconto: ET.Element) -> tuple[int | None, str | None]:
 
 
 def _parse_discounts(
-    el: ET.Element,
+    el: ET.Element, commodity: Commodity = Commodity.ELECTRICITY
 ) -> tuple[list[Discount], str | None]:
     """Returns ``(discounts, exclusion_reason)``; a Sconto/PrezziSconto
-    TIPOLOGIA 04 (Maggior Tutela) excludes the whole offer.
+    TIPOLOGIA 04 (Maggior Tutela; for gas the tutela) excludes the whole
+    offer. For gas, €/Smc discounts keep their VALIDO_DA/VALIDO_FINO band
+    and DURATA like €/kWh ones do for electricity (bounds are annual Smc,
+    stored in the ``*_kwh`` fields).
     """
+    is_gas = commodity is Commodity.GAS
+    band_units = (
+        (DiscountUnit.EUR_KWH, DiscountUnit.EUR_SMC)
+        if is_gas
+        else (DiscountUnit.EUR_KWH,)
+    )
+    tutela_reason = policy.GAS_TUTELA_REASON if is_gas else policy.MAGGIOR_TUTELA_REASON
     discounts: list[Discount] = []
     for sconto in el.findall(f"{_NS}Sconto"):
         name = _text(sconto, "NOME") or ""
@@ -395,7 +407,7 @@ def _parse_discounts(
         for prezzo_sconto in sconto.findall(f"{_NS}PrezziSconto"):
             tipologia = _text(prezzo_sconto, "TIPOLOGIA")
             if tipologia == _SCONTO_TIPOLOGIA_MAGGIOR_TUTELA:
-                return [], policy.MAGGIOR_TUTELA_REASON
+                return [], tutela_reason
             if would_be_priced:
                 unknown_ps_tags = sorted(
                     {_local(c.tag) for c in prezzo_sconto} - _PREZZI_SCONTO_KNOWN_TAGS
@@ -412,7 +424,7 @@ def _parse_discounts(
             discount_unit = policy.unita_misura_to_discount_unit(unita)
             consumption_from_kwh = None
             consumption_to_kwh = None
-            if discount_unit is DiscountUnit.EUR_KWH:
+            if discount_unit in band_units:
                 consumption_from_kwh = _to_float(_text(prezzo_sconto, "VALIDO_DA"))
                 consumption_to_kwh = _to_float(_text(prezzo_sconto, "VALIDO_FINO"))
             elif duration_months is not None:
@@ -448,9 +460,7 @@ def _parse_discounts(
                     consumption_from_kwh=consumption_from_kwh,
                     consumption_to_kwh=consumption_to_kwh,
                     duration_months=(
-                        duration_months
-                        if discount_unit is DiscountUnit.EUR_KWH
-                        else None
+                        duration_months if discount_unit in band_units else None
                     ),
                 )
             )
@@ -465,11 +475,26 @@ def _band_structure_from_tipologia(code: str) -> BandStructure:
     }[TipologiaFasce(code)]
 
 
+def _dual_refs(el: ET.Element) -> list[str]:
+    """Codes of the other commodity's offers listed in ``OffertaDual``
+    (``OFFERTE_CONGIUNTE_EE`` in gas files, ``OFFERTE_CONGIUNTE_GAS`` in
+    electricity files). Unresolved: ``bestbill.catalog.build`` keeps only
+    those matching an imported offer.
+    """
+    dual = el.find(f"{_NS}OffertaDual")
+    if dual is None:
+        return []
+    refs = [c.text.strip() for c in dual if c.text and c.text.strip()]
+    return list(dict.fromkeys(refs))
+
+
 def parse_offerta(
     el: ET.Element,
     params: Parameters,
     operators: dict[str, Operator] | None = None,
     placet_names: dict[str, str] | None = None,
+    commodity: Commodity = Commodity.ELECTRICITY,
+    accept_dual: bool = False,
 ) -> ParsedOffer:
     """Parse one ``<offerta>`` element into an :class:`Excluded` (unsupported
     structure, non-domestic, or any other unpriceable case -- always
@@ -480,6 +505,11 @@ def parse_offerta(
     supplier display name, since the XML itself only carries
     ``PIVA_UTENTE`` -- see ``_resolve_supplier_name`` and
     ``bestbill.catalog.build``.
+
+    ``accept_dual``: return ``OFFERTA_SINGOLA=NO`` offers (``single_fuel``
+    False, raw ``OffertaDual`` references in ``dual_partner_ids``) instead of
+    excluding them; the catalogue build then keeps only the linked ones.
+    ``commodity=GAS`` parses a gas file (see ``_parse_gas_offerta``).
     """
     operators = operators if operators is not None else {}
     placet_names = placet_names if placet_names is not None else {}
@@ -492,6 +522,11 @@ def parse_offerta(
     if dettaglio is None:
         return Excluded(offer_id, "DettaglioOfferta mancante")
 
+    if commodity is Commodity.GAS:
+        return _parse_gas_offerta(
+            el, ident, dettaglio, offer_id, operators, placet_names, accept_dual
+        )
+
     tipo_cliente_code = _text(dettaglio, "TIPO_CLIENTE")
     if tipo_cliente_code != "01":
         # BestBill only compares household offers (docs/pricing-policy.md);
@@ -502,7 +537,7 @@ def parse_offerta(
         )
 
     offerta_singola = _text(dettaglio, "OFFERTA_SINGOLA")
-    if offerta_singola == "NO":
+    if offerta_singola == "NO" and not accept_dual:
         return Excluded(
             offer_id, "offerta dual-fuel (OFFERTA_SINGOLA=NO), fuori scope MVP"
         )
@@ -698,6 +733,363 @@ def parse_offerta(
             duration_open_ended=duration_open_ended,
             supplier_vat=supplier_vat,
             supplier_name_source=supplier_name_source,
+            single_fuel=offerta_singola != "NO",
+            dual_partner_ids=_dual_refs(el),
+        )
+    except ValueError as exc:
+        return Excluded(offer_id, f"errore di validazione: {exc}")
+    return offer
+
+
+#: ``IntervalloPrezzi`` roles and gas-specific parsing: see
+#: ``_parse_gas_offerta`` and docs/arera-data-gas.md.
+_GAS_FASCIA_MONO = frozenset({None, "01"})
+
+
+_GasComponents = tuple[
+    float,
+    float,
+    list[tuple[float, float | None, float]],
+    list[tuple[float, float | None, float]],
+    float,
+    float,
+    float,
+    str | None,
+]
+
+
+def _gas_fail(reason: str | None) -> _GasComponents:
+    return 0.0, 0.0, [], [], 0.0, 0.0, 0.0, reason
+
+
+def _snap_tier_boundaries(
+    rows: list[tuple[float, float | None, float]],
+) -> list[tuple[float, float | None, float]]:
+    """Gas tiers are published as ``0-700`` then ``701-``: whole-Smc
+    boundaries one apart. Treat them as contiguous (``[0,700)``, ``[700,∞)``)
+    so no Smc goes unpriced; wider gaps/overlaps are left to
+    ``policy.build_consumption_tiers``."""
+    ordered = sorted(rows, key=lambda r: r[0])
+    snapped: list[tuple[float, float | None, float]] = []
+    previous_to: float | None = None
+    for from_, to, price in ordered:
+        if previous_to is not None and 0 < from_ - previous_to <= 1:
+            from_ = previous_to
+        snapped.append((from_, to, price))
+        previous_to = to
+    return snapped
+
+
+def _parse_gas_componenti(
+    el: ET.Element, price_type: PriceType
+) -> tuple[
+    float,
+    float,
+    list[tuple[float, float | None, float]],
+    list[tuple[float, float | None, float]],
+    float,
+    float,
+    float,
+    str | None,
+]:
+    """Gas counterpart of ``_parse_componenti``. Returns (energy_price,
+    spread, energy_tier_rows, spread_tier_rows, commercial_quota,
+    fixed_fee, one_off, exclusion_reason); all €/Smc except the fees.
+    """
+    energy_price = 0.0
+    spread = 0.0
+    energy_rows: list[tuple[float, float | None, float]] = []
+    spread_rows: list[tuple[float, float | None, float]] = []
+    quota = 0.0
+    fixed_fee = 0.0
+    one_off = 0.0
+    for comp in el.findall(f"{_NS}ComponenteImpresa"):
+        macroarea = _text(comp, "MACROAREA")
+        comp_energy = 0.0
+        comp_spread = 0.0
+        comp_energy_rows: list[tuple[float, float | None, float]] = []
+        comp_spread_rows: list[tuple[float, float | None, float]] = []
+        for interval in comp.findall(f"{_NS}IntervalloPrezzi"):
+            unknown_tags = _interval_unknown_tags(interval)
+            if macroarea is None:
+                continue
+            if unknown_tags:
+                return _gas_fail(
+                    "elemento di prezzo non gestito: "
+                    f"IntervalloPrezzi/{unknown_tags[0]}"
+                )
+            unita = _text(interval, "UNITA_MISURA")
+            prezzo = _to_float(_text(interval, "PREZZO"))
+            if unita is None or prezzo is None:
+                continue
+            role, reason = policy.classify_gas_component(macroarea, unita, price_type)
+            if role is None:
+                return _gas_fail(reason)
+            consumo_da = _to_float(_text(interval, "CONSUMO_DA"))
+            consumo_a = _to_float(_text(interval, "CONSUMO_A"))
+            if consumo_da is not None and role not in (
+                policy.ComponentRole.ENERGY_PRICE,
+                policy.ComponentRole.SPREAD,
+            ):
+                return _gas_fail(policy.UNSUPPORTED_TIERED_PRICE_REASON)
+            if role == policy.ComponentRole.FIXED_FEE:
+                fixed_fee += prezzo
+            elif role == policy.ComponentRole.ONE_OFF:
+                one_off += prezzo
+            elif role == policy.ComponentRole.PER_KWH_EXTRAS:
+                quota += prezzo
+            else:
+                fascia = _text(interval, "FASCIA_COMPONENTE")
+                if fascia not in _GAS_FASCIA_MONO:
+                    return _gas_fail(
+                        f"FASCIA_COMPONENTE {fascia!r} non supportata per il gas"
+                    )
+                if consumo_da is not None:
+                    (
+                        comp_energy_rows
+                        if role == policy.ComponentRole.ENERGY_PRICE
+                        else comp_spread_rows
+                    ).append((consumo_da, consumo_a, prezzo))
+                elif role == policy.ComponentRole.ENERGY_PRICE:
+                    comp_energy += prezzo
+                else:
+                    comp_spread += prezzo
+        # A component with tiers lists the base price as an extra untiered
+        # interval duplicating a tier (Edison Dynamic Gas: 0.11 flat next to
+        # 0.055 / 0.11 tiers; verified against the Portale, which applies the
+        # tiers only): the tiers fully describe the price, drop the flat one.
+        if comp_energy_rows:
+            energy_rows += _snap_tier_boundaries(comp_energy_rows)
+        else:
+            energy_price += comp_energy
+        if comp_spread_rows:
+            spread_rows += _snap_tier_boundaries(comp_spread_rows)
+        else:
+            spread += comp_spread
+    return (
+        energy_price,
+        spread,
+        energy_rows,
+        spread_rows,
+        quota,
+        fixed_fee,
+        one_off,
+        None,
+    )
+
+
+def _gas_regulated(el: ET.Element) -> tuple[list[str], str | None]:
+    codes: list[str] = []
+    for block in el.findall(f"{_NS}ComponentiRegolate"):
+        codes.extend(_all_texts(block, "CODICE"))
+    unknown = sorted(set(codes) - policy.GAS_REGULATED_CODES)
+    if unknown:
+        return [], f"ComponentiRegolate/CODICE non supportato: {unknown[0]!r}"
+    return sorted(set(codes)), None
+
+
+def _parse_gas_offerta(
+    el: ET.Element,
+    ident: ET.Element | None,
+    dettaglio: ET.Element,
+    offer_id: str,
+    operators: dict[str, Operator],
+    placet_names: dict[str, str],
+    accept_dual: bool,
+) -> ParsedOffer:
+    """One gas ``<offerta>`` -> :class:`Offer` (``commodity=GAS``, mono only,
+    prices in €/Smc) or :class:`Excluded`. Same guardrail approach as
+    electricity: anything not priced unambiguously is excluded and counted.
+    """
+    tipo_mercato = _text(dettaglio, "TIPO_MERCATO")
+    if tipo_mercato != "02":
+        return Excluded(
+            offer_id, f"TIPO_MERCATO {tipo_mercato!r} non gas (atteso '02')"
+        )
+
+    tipo_cliente_code = _text(dettaglio, "TIPO_CLIENTE")
+    if tipo_cliente_code == "03":
+        return Excluded(
+            offer_id,
+            "offerta per condominio uso domestico (TIPO_CLIENTE='03')",
+        )
+    if tipo_cliente_code != "01":
+        return Excluded(
+            offer_id, f"offerta non domestica (TIPO_CLIENTE={tipo_cliente_code!r})"
+        )
+
+    offerta_singola = _text(dettaglio, "OFFERTA_SINGOLA")
+    if offerta_singola == "NO" and not accept_dual:
+        return Excluded(
+            offer_id, "offerta dual-fuel (OFFERTA_SINGOLA=NO), fuori scope MVP"
+        )
+
+    tipo_offerta_code = _text(dettaglio, "TIPO_OFFERTA")
+    if tipo_offerta_code == "01":
+        price_type = PriceType.FIXED
+    elif tipo_offerta_code == "02":
+        price_type = PriceType.VARIABLE
+    else:
+        return Excluded(offer_id, f"TIPO_OFFERTA non supportato: {tipo_offerta_code!r}")
+
+    riferimenti = el.findall(f"{_NS}RiferimentiPrezzoEnergia")
+    if len(riferimenti) > 1:
+        return Excluded(
+            offer_id, "più indici di riferimento prezzo energia non supportati"
+        )
+    idx_el = riferimenti[0] if riferimenti else None
+    idx_code = _text(idx_el, "IDX_PREZZO_ENERGIA") if idx_el is not None else None
+    index = "pun"
+    if price_type is PriceType.VARIABLE:
+        resolved, idx_reason = policy.gas_idx_to_index(idx_code)
+        if resolved is None:
+            assert idx_reason is not None
+            return Excluded(offer_id, idx_reason)
+        index = resolved
+        coefficiente = _text(idx_el, "COEFFICIENTE") if idx_el is not None else None
+        if coefficiente is not None and coefficiente != policy.SUPPORTED_COEFFICIENTE:
+            return Excluded(offer_id, f"COEFFICIENTE {coefficiente!r} non supportato")
+    elif idx_code is not None:
+        return Excluded(
+            offer_id, f"{policy.GAS_FIXED_WITH_INDEX_REASON}: IDX {idx_code!r}"
+        )
+
+    tipo_prezzo = el.find(f"{_NS}TipoPrezzo")
+    tipologia_fasce = (
+        _text(tipo_prezzo, "TIPOLOGIA_FASCE") if tipo_prezzo is not None else None
+    )
+    if tipologia_fasce not in (None, TipologiaFasce.MONO):
+        return Excluded(
+            offer_id, f"TIPOLOGIA_FASCE non supportata per il gas: {tipologia_fasce!r}"
+        )
+
+    if el.find(f"{_NS}Dispacciamento") is not None:
+        return Excluded(offer_id, "elemento di prezzo non gestito: Dispacciamento")
+
+    regulated, regulated_reason = _gas_regulated(el)
+    if regulated_reason is not None:
+        return Excluded(offer_id, regulated_reason)
+
+    (
+        energy_price,
+        spread,
+        energy_rows,
+        spread_rows,
+        quota,
+        fixed_fee,
+        one_off,
+        reason,
+    ) = _parse_gas_componenti(el, price_type)
+    if reason is not None:
+        return Excluded(offer_id, reason)
+
+    energy_tiers: list[ConsumptionTier] = []
+    if energy_rows:
+        built, tier_reason = policy.build_consumption_tiers(energy_rows)
+        if tier_reason is not None:
+            return Excluded(offer_id, tier_reason)
+        assert built is not None
+        energy_tiers = built
+    spread_tiers: list[ConsumptionTier] = []
+    if spread_rows:
+        built, tier_reason = policy.build_consumption_tiers(spread_rows)
+        if tier_reason is not None:
+            return Excluded(offer_id, tier_reason)
+        assert built is not None
+        spread_tiers = built
+    if price_type is PriceType.FIXED and spread_tiers:
+        return Excluded(offer_id, policy.UNSUPPORTED_TIERED_PRICE_REASON)
+    if price_type is PriceType.VARIABLE and energy_tiers:
+        return Excluded(offer_id, policy.UNSUPPORTED_TIERED_PRICE_REASON)
+
+    discounts, discount_reason = _parse_discounts(el, Commodity.GAS)
+    if discount_reason is not None:
+        return Excluded(offer_id, discount_reason)
+
+    validita = el.find(f"{_NS}ValiditaOfferta")
+    valid_from = (
+        _parse_validity_date(_text(validita, "DATA_INIZIO"))
+        if validita is not None
+        else None
+    )
+    valid_to = (
+        _parse_validity_date(_text(validita, "DATA_FINE"))
+        if validita is not None
+        else None
+    )
+
+    caratteristiche = el.find(f"{_NS}CaratteristicheOfferta")
+    consumo_min = (
+        _to_float(_text(caratteristiche, "CONSUMO_MIN"))
+        if caratteristiche is not None
+        else None
+    )
+    consumo_max = (
+        _to_float(_text(caratteristiche, "CONSUMO_MAX"))
+        if caratteristiche is not None
+        else None
+    )
+    if consumo_max == 0:
+        consumo_max = None  # 0 means "no upper limit" in gas files
+    if consumo_min == 0:
+        consumo_min = None
+
+    duration_months, duration_open_ended = policy.parse_durata(
+        _text(dettaglio, "DURATA")
+    )
+
+    contatti = dettaglio.find(f"{_NS}Contatti")
+    url = None
+    url_sito_venditore = None
+    if contatti is not None:
+        url = _text(contatti, "URL_OFFERTA") or _text(contatti, "URL_SITO_VENDITORE")
+        url_sito_venditore = _text(contatti, "URL_SITO_VENDITORE")
+
+    try:
+        piva = (
+            (ident.findtext(f"{_NS}PIVA_UTENTE") or "").strip()
+            if ident is not None
+            else ""
+        )
+        supplier_name, supplier_vat, supplier_name_source = _resolve_supplier_name(
+            piva, url_sito_venditore, operators, placet_names
+        )
+        fixed = price_type is PriceType.FIXED
+        offer = Offer(
+            id=offer_id,
+            commodity=Commodity.GAS,
+            supplier=supplier_name,
+            name=_text(dettaglio, "NOME_OFFERTA") or offer_id,
+            url=url,
+            source=OfferSource.MLIBERO,
+            price_type=price_type,
+            band_structure=BandStructure.MONO,
+            energy_price_eur_kwh={"mono": energy_price} if fixed else {},
+            spread_eur_kwh={"mono": spread},
+            energy_price_tiers_eur_kwh=(
+                {"mono": energy_tiers} if fixed and energy_tiers else {}
+            ),
+            spread_tiers_eur_kwh={"mono": spread_tiers} if spread_tiers else {},
+            fixed_fee_eur_year=fixed_fee,
+            per_kwh_extras_eur=quota,
+            one_off_fee_eur=one_off,
+            discounts=discounts,
+            customer=CustomerType.DOMESTIC,
+            residency=_residency(dettaglio),
+            geo=_geo(el),
+            losses_mode=LossesMode.NONE,
+            index=index,  # type: ignore[arg-type]
+            regulated_components=regulated,
+            consumption_min_kwh=consumo_min,
+            consumption_max_kwh=consumo_max,
+            valid_from=valid_from,
+            valid_to=valid_to,
+            duration_months=duration_months,
+            duration_open_ended=duration_open_ended,
+            supplier_vat=supplier_vat,
+            supplier_name_source=supplier_name_source,
+            single_fuel=offerta_singola != "NO",
+            dual_partner_ids=_dual_refs(el),
         )
     except ValueError as exc:
         return Excluded(offer_id, f"errore di validazione: {exc}")
@@ -709,6 +1101,8 @@ def iter_mlibero_offers(
     params: Parameters,
     operators: dict[str, Operator] | None = None,
     placet_names: dict[str, str] | None = None,
+    commodity: Commodity = Commodity.ELECTRICITY,
+    accept_dual: bool = False,
 ) -> Iterator[ParsedOffer]:
     """Stream-parse the mercato libero XML, clearing elements as it goes to
     keep memory bounded on the ~20 MB file.
@@ -719,7 +1113,12 @@ def iter_mlibero_offers(
         if event != "end" or _local(elem.tag) != "offerta":
             continue
         parsed = parse_offerta(
-            elem, params, operators=operators, placet_names=placet_names
+            elem,
+            params,
+            operators=operators,
+            placet_names=placet_names,
+            commodity=commodity,
+            accept_dual=accept_dual,
         )
         elem.clear()
         root.clear()
@@ -731,5 +1130,11 @@ def parse_mlibero_file(
     params: Parameters,
     operators: dict[str, Operator] | None = None,
     placet_names: dict[str, str] | None = None,
+    commodity: Commodity = Commodity.ELECTRICITY,
+    accept_dual: bool = False,
 ) -> list[ParsedOffer]:
-    return list(iter_mlibero_offers(path, params, operators, placet_names))
+    return list(
+        iter_mlibero_offers(
+            path, params, operators, placet_names, commodity, accept_dual
+        )
+    )

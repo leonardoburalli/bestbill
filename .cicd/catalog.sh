@@ -35,6 +35,10 @@ BUILD_ARGS=(
   --indices "${RAW_DIR}/indices.csv"
   --params-ml "${RAW_DIR}/PO_Parametri_Mercato_Libero_E.csv"
   --params-e "${RAW_DIR}/PO_Parametri_E.csv"
+  --placet-gas "${RAW_DIR}/PO_Offerte_G_PLACET.csv"
+  --mlibero-gas "${RAW_DIR}/PO_Offerte_G_MLIBERO.xml"
+  --params-gas "${RAW_DIR}/PO_Parametri_G.csv"
+  --params-ml-gas "${RAW_DIR}/PO_Parametri_Mercato_Libero_G.csv"
   --out "${OUT_DIR}"
 )
 if [[ -n "${PREVIOUS_MANIFEST:-}" && -f "${PREVIOUS_MANIFEST}" ]]; then

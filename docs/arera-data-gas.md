@@ -97,3 +97,40 @@ amount and doesn't change their order.
 
 Network (364.39 €), system charges (74.57 €) and taxes (224.68 €) were
 identical across the offers checked, confirming they can be excluded.
+
+## Catalogue (schema_version 4, phase 2)
+
+`bestbill catalog fetch` downloads the gas files with the electricity ones
+(same retry / D-1…D-3 fallback): `PO_Offerte_G_PLACET`, `PO_Offerte_G_MLIBERO`,
+`PO_Parametri_G` and `PO_Parametri_Mercato_Libero_G` (identical today).
+`catalog build` takes `--placet-gas --mlibero-gas --params-gas
+[--params-ml-gas]`, all together or none.
+
+- `offers.commodity` (`electricity` | `gas`, indexed) and `excluded.commodity`.
+  Gas offers reuse the electricity fields **per Smc**: `energy_price_eur_kwh`,
+  `spread_eur_kwh` and tiers are €/Smc (band `mono`), `per_kwh_extras_eur` is
+  the commercial quota 02/04, `consumption_min_kwh/max_kwh` and discount
+  bounds are annual Smc. `index` is `psv` | `psbil` for variable offers
+  (`pun` for electricity); `regulated_components` lists the declared
+  `ComponentiRegolate` codes; `CONSUMO_MAX=0` means no upper limit.
+- A tiered component's extra untiered interval duplicating a tier is
+  dropped (Edison Dynamic Gas; verified against the Portale), and whole-Smc
+  tier boundaries (`0-700`, `701-`) are treated as contiguous.
+- `indices(month, name, value)` holds the `psv` and `psbil` series; `pun`
+  stays in its own table. `parameters` sources: `gas_mlibero`, `gas_placet`
+  (`cpr`, `grad`, `qvd_f_d`, `qvd_v_d` only) and `gas_manual`
+  (`ccr_eur_smc`, from `src/bestbill/data/gas_manual_parameters.json`, with
+  its source and `as_of`; the build warns, in the log and
+  `manifest.warnings`, if it is older than 90 days at the snapshot date).
+- Dual fuel: `single_fuel` (False for `OFFERTA_SINGOLA=NO`) and
+  `dual_partner_ids` (resolved `OffertaDual` references, both directions).
+  An `OFFERTA_SINGOLA=NO` offer (either commodity) is imported only if linked
+  to an imported offer of the other commodity; otherwise it is excluded with
+  "offerta solo congiunta senza offerta collegata". References to offers not
+  imported are dropped.
+- The manifest lists the gas source files, counts by commodity
+  (`counts.by_commodity`; `counts.by_source` stays electricity-only), dual
+  pairs, the regulated-component combinations and the manual parameters.
+- `CatalogStore` readers default to electricity; pass `commodity=Commodity.GAS`
+  (or `None` for all). `/api/catalog/meta` counts remain electricity-only
+  until the API phase. schema_version 3 catalogues load as electricity.

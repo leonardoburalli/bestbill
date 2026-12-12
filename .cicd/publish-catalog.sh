@@ -71,9 +71,10 @@ done
 SNAPSHOT_DATE=$(jq -r '.snapshot_date' "${OUT_DIR}/manifest.json")
 INCLUDED=$(jq -r '.counts.included' "${OUT_DIR}/manifest.json")
 EXCLUDED=$(jq -r '.counts.excluded' "${OUT_DIR}/manifest.json")
+GAS_INCLUDED=$(jq -r '.counts.by_commodity.gas.included // 0' "${OUT_DIR}/manifest.json")
 ATTRIBUTION=$(jq -r '.attribution' "${OUT_DIR}/manifest.json")
-NOTES=$(printf 'Snapshot date: %s\nOffers included: %s, excluded: %s\n\n%s\n' \
-  "${SNAPSHOT_DATE}" "${INCLUDED}" "${EXCLUDED}" "${ATTRIBUTION}")
+NOTES=$(printf 'Snapshot date: %s\nOffers included: %s (of which gas: %s), excluded: %s\n\n%s\n' \
+  "${SNAPSHOT_DATE}" "${INCLUDED}" "${GAS_INCLUDED}" "${EXCLUDED}" "${ATTRIBUTION}")
 
 publish() {
   if [[ "${DRY_RUN}" == "1" ]]; then

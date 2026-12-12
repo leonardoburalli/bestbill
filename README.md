@@ -68,7 +68,9 @@ BESTBILL_CATALOG_PATH=build/catalog/catalog.sqlite \
 
 `catalog build` accepts an optional `--operators <zip|xlsx|csv>` (the ARERA
 "Ricerca operatori" export) to name mercato libero offers by retailer
-instead of their VAT.
+instead of their VAT. Gas is added with `--placet-gas PO_Offerte_G_PLACET.csv
+--mlibero-gas PO_Offerte_G_MLIBERO.xml --params-gas PO_Parametri_G.csv`
+(all three together; without them the catalogue is electricity-only).
 
 ## Development
 
@@ -137,6 +139,18 @@ validation keeps the previous snapshot serving. Because it combines CC BY
 published catalogue as a whole is **CC BY-SA 4.0** — see `PROVENANCE.md`
 for the full licence/attribution text and the manifest's `licence`/
 `sources` fields.
+
+**Gas (schema_version 4).** The catalogue also carries gas offers (PLACET gas
++ mercato libero gas, `commodity = 'gas'`, prices in €/Smc) with PSV/Psbil
+monthly series (`indices` table), the regulated gas parameters (`cpr`, `grad`,
+`qvd_*`, separate `gas_*` sources in `parameters`) and the manually
+maintained CCR (`src/bestbill/data/gas_manual_parameters.json`; the build
+warns when it is older than 90 days). Dual-fuel offers are imported only when
+linked (`OffertaDual`, either direction) to an imported offer of the other
+commodity (`single_fuel`, `dual_partner_ids`). Catalogue readers return
+**electricity only by default**: the API still serves electricity exactly as
+before (gas is phase 3+, see `docs/plan-gas.md`), and a schema_version 3
+catalogue loads as electricity. Details: `docs/arera-data-gas.md`.
 
 ## Aggiornare il catalogo / Updating the catalogue
 

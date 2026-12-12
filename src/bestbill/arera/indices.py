@@ -74,3 +74,39 @@ def parse_indices_file(path: str) -> PunSeries:
     with open(path, "rb") as f:
         raw = f.read()
     return parse_indices_bytes(raw)
+
+
+#: Header prefix (case-insensitive) -> series name, for the gas indices.
+_GAS_INDEX_HEADERS = {"psv": "psv", "psbil": "psbil"}
+
+
+def parse_gas_indices_bytes(raw: bytes) -> dict[str, PunSeries]:
+    """Monthly PSV and Psbil (€/Smc) from the same indices CSV, keyed
+    ``"psv"``/``"psbil"``. Months with an empty cell are skipped; a series
+    missing from the header is absent from the result.
+    """
+    text = _decode(raw)
+    rows = list(csv.reader(io.StringIO(text), delimiter=";"))
+    if not rows:
+        raise IndicesFormatError("indices file is empty")
+    header, *data_rows = rows
+    columns: dict[str, int] = {}
+    for i, title in enumerate(header):
+        key = title.strip().lower().split(" ")[0].split("(")[0]
+        if key in _GAS_INDEX_HEADERS:
+            columns[_GAS_INDEX_HEADERS[key]] = i
+    series: dict[str, dict[date, float]] = {name: {} for name in columns}
+    for row in data_rows:
+        if not row or not row[0].strip():
+            continue
+        month = _parse_anno_mese(row[0])
+        for name, i in columns.items():
+            if i < len(row) and row[i].strip():
+                series[name][month] = _parse_decimal_comma(row[i])
+    return {name: PunSeries(values=v) for name, v in series.items() if v}
+
+
+def parse_gas_indices_file(path: str) -> dict[str, PunSeries]:
+    with open(path, "rb") as f:
+        raw = f.read()
+    return parse_gas_indices_bytes(raw)
