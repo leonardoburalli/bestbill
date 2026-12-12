@@ -13,10 +13,14 @@ from bestbill.arera.fetch import (
     FetchError,
     fetch_indices,
     fetch_mlibero,
+    fetch_mlibero_gas,
     fetch_operators,
     fetch_parametri_e,
+    fetch_parametri_g,
     fetch_parametri_ml,
+    fetch_parametri_ml_g,
     fetch_placet,
+    fetch_placet_gas,
 )
 from bestbill.catalog.build import build_catalog
 from bestbill.catalog.validate import validate_catalog_dir
@@ -56,6 +60,28 @@ def _build_parser() -> argparse.ArgumentParser:
         required=True,
         help="PLACET dispatching parameters CSV path (PO_Parametri_E_*.csv)",
     )
+    build_parser.add_argument(
+        "--placet-gas",
+        default=None,
+        help="PLACET gas CSV path (PO_Offerte_G_PLACET_*.csv); gas is built "
+        "only if --placet-gas, --mlibero-gas and --params-gas are all given",
+    )
+    build_parser.add_argument(
+        "--mlibero-gas",
+        default=None,
+        help="Mercato libero gas XML path (PO_Offerte_G_MLIBERO_*.xml)",
+    )
+    build_parser.add_argument(
+        "--params-gas",
+        default=None,
+        help="Gas parameters CSV path (PO_Parametri_G_*.csv)",
+    )
+    build_parser.add_argument(
+        "--params-ml-gas",
+        default=None,
+        help="Mercato libero gas parameters CSV (PO_Parametri_Mercato_Libero_G_*"
+        ".csv); defaults to --params-gas (identical files today)",
+    )
     build_parser.add_argument("--out", required=True, help="Output directory")
     build_parser.add_argument(
         "--operators",
@@ -93,6 +119,10 @@ def _run_catalog_build(args: argparse.Namespace) -> int:
     snapshot_date = (
         date.fromisoformat(args.snapshot_date) if args.snapshot_date else None
     )
+    gas_args = (args.placet_gas, args.mlibero_gas, args.params_gas)
+    if any(gas_args) and not all(gas_args):
+        log.error("--placet-gas, --mlibero-gas and --params-gas go together")
+        return 2
     result = build_catalog(
         placet_path=args.placet,
         mlibero_path=args.mlibero,
@@ -102,6 +132,10 @@ def _run_catalog_build(args: argparse.Namespace) -> int:
         out_dir=args.out,
         snapshot_date=snapshot_date,
         operators_path=args.operators,
+        placet_gas_path=args.placet_gas,
+        mlibero_gas_path=args.mlibero_gas,
+        params_gas_path=args.params_gas,
+        params_ml_gas_path=args.params_ml_gas,
     )
     log.info(
         "Built %s: %d offers included, %d excluded",
@@ -133,6 +167,10 @@ def _run_catalog_fetch(args: argparse.Namespace) -> int:
     mlibero_result = fetch_mlibero(target, out_dir / "PO_Offerte_E_MLIBERO.xml")
     fetch_parametri_ml(target, out_dir / "PO_Parametri_Mercato_Libero_E.csv")
     fetch_parametri_e(target, out_dir / "PO_Parametri_E.csv")
+    placet_gas_result = fetch_placet_gas(target, out_dir / "PO_Offerte_G_PLACET.csv")
+    mlibero_gas_result = fetch_mlibero_gas(target, out_dir / "PO_Offerte_G_MLIBERO.xml")
+    fetch_parametri_g(target, out_dir / "PO_Parametri_G.csv")
+    fetch_parametri_ml_g(target, out_dir / "PO_Parametri_Mercato_Libero_G.csv")
     fetch_indices(out_dir / "indices.csv")
     try:
         fetch_operators(out_dir / "operators.zip")
@@ -142,9 +180,12 @@ def _run_catalog_fetch(args: argparse.Namespace) -> int:
         # snapshot's cached export, then to no operators at all.
         log.warning("Could not fetch the ARERA operators export: %s", exc)
     log.info(
-        "Fetched PLACET (effective %s) and mercato libero (effective %s) into %s",
+        "Fetched PLACET (effective %s) and mercato libero (effective %s), "
+        "gas PLACET (%s) and gas mercato libero (%s) into %s",
         placet_result.effective_date,
         mlibero_result.effective_date,
+        placet_gas_result.effective_date,
+        mlibero_gas_result.effective_date,
         out_dir,
     )
     return 0

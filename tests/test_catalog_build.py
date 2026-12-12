@@ -27,7 +27,7 @@ def test_build_catalog_creates_sqlite_and_manifest(built_catalog):
     assert built_catalog.sqlite_path.exists()
     assert built_catalog.manifest_path.exists()
     manifest = json.loads(built_catalog.manifest_path.read_text(encoding="utf-8"))
-    assert manifest["schema_version"] == 3
+    assert manifest["schema_version"] == 4
     assert manifest["attribution"]
     assert manifest["counts"]["included"] > 0
 

@@ -64,6 +64,29 @@ def parametri_e_url(d: date) -> str:
     return f"{BASE_URL}/parametri/{_month_folder(d)}/PO_Parametri_E_{d:%Y%m%d}.csv"
 
 
+def placet_gas_url(d: date) -> str:
+    return f"{BASE_URL}/offerte/{_month_folder(d)}/PO_Offerte_G_PLACET_{d:%Y%m%d}.csv"
+
+
+def mlibero_gas_url(d: date) -> str:
+    return (
+        f"{BASE_URL}/offerteML/{_month_folder(d)}/PO_Offerte_G_MLIBERO_{d:%Y%m%d}.xml"
+    )
+
+
+def parametri_g_url(d: date) -> str:
+    """Gas parameters, PLACET variant (byte-identical to the ML one today)."""
+    return f"{BASE_URL}/parametri/{_month_folder(d)}/PO_Parametri_G_{d:%Y%m%d}.csv"
+
+
+def parametri_ml_g_url(d: date) -> str:
+    """Gas parameters, mercato libero variant."""
+    return (
+        f"{BASE_URL}/parametriML/{_month_folder(d)}/"
+        f"PO_Parametri_Mercato_Libero_G_{d:%Y%m%d}.csv"
+    )
+
+
 def _download(
     url: str,
     *,
@@ -215,6 +238,119 @@ def fetch_parametri_e(
     """PLACET dispatching parameters (dispbt_d, cdispd, ...)."""
     return fetch_with_fallback(
         parametri_e_url,
+        target,
+        dest,
+        max_fallback_days=max_fallback_days,
+        max_retries=max_retries,
+        backoff_seconds=backoff_seconds,
+        sleep=sleep,
+        opener=opener,
+    )
+
+
+def _fetch(
+    url_builder: Callable[[date], str],
+    target: date,
+    dest: Path,
+    *,
+    max_fallback_days: int,
+    max_retries: int,
+    backoff_seconds: float,
+    sleep: Callable[[float], None] | None,
+    opener: urllib.request.OpenerDirector | None,
+) -> FetchResult:
+    return fetch_with_fallback(
+        url_builder,
+        target,
+        dest,
+        max_fallback_days=max_fallback_days,
+        max_retries=max_retries,
+        backoff_seconds=backoff_seconds,
+        sleep=sleep,
+        opener=opener,
+    )
+
+
+def fetch_placet_gas(
+    target: date,
+    dest: Path,
+    *,
+    max_fallback_days: int = MAX_FALLBACK_DAYS,
+    max_retries: int = MAX_RETRIES,
+    backoff_seconds: float = BACKOFF_SECONDS,
+    sleep: Callable[[float], None] | None = None,
+    opener: urllib.request.OpenerDirector | None = None,
+) -> FetchResult:
+    return _fetch(
+        placet_gas_url,
+        target,
+        dest,
+        max_fallback_days=max_fallback_days,
+        max_retries=max_retries,
+        backoff_seconds=backoff_seconds,
+        sleep=sleep,
+        opener=opener,
+    )
+
+
+def fetch_mlibero_gas(
+    target: date,
+    dest: Path,
+    *,
+    max_fallback_days: int = MAX_FALLBACK_DAYS,
+    max_retries: int = MAX_RETRIES,
+    backoff_seconds: float = BACKOFF_SECONDS,
+    sleep: Callable[[float], None] | None = None,
+    opener: urllib.request.OpenerDirector | None = None,
+) -> FetchResult:
+    return _fetch(
+        mlibero_gas_url,
+        target,
+        dest,
+        max_fallback_days=max_fallback_days,
+        max_retries=max_retries,
+        backoff_seconds=backoff_seconds,
+        sleep=sleep,
+        opener=opener,
+    )
+
+
+def fetch_parametri_g(
+    target: date,
+    dest: Path,
+    *,
+    max_fallback_days: int = MAX_FALLBACK_DAYS,
+    max_retries: int = MAX_RETRIES,
+    backoff_seconds: float = BACKOFF_SECONDS,
+    sleep: Callable[[float], None] | None = None,
+    opener: urllib.request.OpenerDirector | None = None,
+) -> FetchResult:
+    """Gas parameters (cpr, grad, qvd_*; see bestbill.arera.parameters)."""
+    return _fetch(
+        parametri_g_url,
+        target,
+        dest,
+        max_fallback_days=max_fallback_days,
+        max_retries=max_retries,
+        backoff_seconds=backoff_seconds,
+        sleep=sleep,
+        opener=opener,
+    )
+
+
+def fetch_parametri_ml_g(
+    target: date,
+    dest: Path,
+    *,
+    max_fallback_days: int = MAX_FALLBACK_DAYS,
+    max_retries: int = MAX_RETRIES,
+    backoff_seconds: float = BACKOFF_SECONDS,
+    sleep: Callable[[float], None] | None = None,
+    opener: urllib.request.OpenerDirector | None = None,
+) -> FetchResult:
+    """Gas parameters, mercato libero variant."""
+    return _fetch(
+        parametri_ml_g_url,
         target,
         dest,
         max_fallback_days=max_fallback_days,

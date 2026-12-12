@@ -12,6 +12,8 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 __all__ = [
+    "Commodity",
+    "IndexName",
     "Band",
     "BandStructure",
     "PriceType",
@@ -47,6 +49,19 @@ __all__ = [
 #: the CLI/API/assumptions. Never the full electricity bill (see
 #: ``Offer``'s and ``compare()``'s docstrings).
 COST_LABEL = "costo materia energia (IVA esclusa)"
+
+
+class Commodity(StrEnum):
+    """What an offer sells. Catalogues published before gas support carry no
+    ``commodity`` key and load as ``ELECTRICITY``."""
+
+    ELECTRICITY = "electricity"
+    GAS = "gas"
+
+
+#: Monthly index a variable offer is priced on: ``pun`` (electricity, €/kWh),
+#: ``psv`` / ``psbil`` (gas, €/Smc).
+IndexName = Literal["pun", "psv", "psbil"]
 
 
 class Band(StrEnum):
@@ -304,7 +319,14 @@ def _next_month(d: date) -> date:
 
 
 class Offer(BaseModel):
-    """A normalised electricity offer, from ARERA data.
+    """A normalised electricity or gas offer, from ARERA data.
+
+    **Gas offers** (``commodity == GAS``) reuse the electricity fields with
+    per-Smc meaning: ``energy_price_eur_kwh``, ``spread_eur_kwh`` and their
+    tiers are €/**Smc** (band ``"mono"`` only), ``per_kwh_extras_eur`` is the
+    commercial quota (MACROAREA 02 / UM 04, €/Smc), ``consumption_min_kwh`` /
+    ``consumption_max_kwh`` and the discount/tier consumption bounds are
+    annual **Smc**. There are no losses, dispatching or power fees.
 
     Scope: every priced field on this model is **retailer-dependent**
     (energy price/spread, supplier fees, supplier-set €/kWh extras, power
@@ -317,6 +339,8 @@ class Offer(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     id: str
+    #: Electricity (default, also for catalogues that predate gas) or gas.
+    commodity: Commodity = Commodity.ELECTRICITY
     supplier: str
     name: str
     url: str | None = None
@@ -370,6 +394,20 @@ class Offer(BaseModel):
     #: 09, Capacity Market mean applied to all 12 months instead of the
     #: current quarter only -- see docs/pricing-policy.md).
     dispatching_approximate: bool = False
+
+    #: Index a variable offer is priced on (``pun`` for electricity;
+    #: ``psv``/``psbil`` for gas). Ignored for fixed offers.
+    index: IndexName = "pun"
+    #: Gas only: ``ComponentiRegolate/CODICE`` the seller declares it adds to
+    #: its price (03 CCR, 04 CPR, 05 GRAD, 06 QTint, 07 QTpsv, 09 QVD fissa,
+    #: 10 QVD variabile), sorted. See docs/arera-data-gas.md.
+    regulated_components: list[str] = Field(default_factory=list)
+    #: ``False`` for offers sold only together with the other commodity
+    #: (``OFFERTA_SINGOLA=NO``); only imported when linked to a counterpart.
+    single_fuel: bool = True
+    #: ids of the imported offers of the OTHER commodity this offer is
+    #: jointly sold with (``OffertaDual``, either direction). Empty when none.
+    dual_partner_ids: list[str] = Field(default_factory=list)
 
     #: ARERA TIPO_CLIENTE. MVP only prices domestic offers.
     customer: CustomerType = CustomerType.DOMESTIC
@@ -426,6 +464,17 @@ class Offer(BaseModel):
     @model_validator(mode="after")
     def _check_bands_and_prices(self) -> Offer:
         expected = EXPECTED_BAND_KEYS[self.band_structure]
+
+        if self.commodity is Commodity.GAS:
+            if self.band_structure is not BandStructure.MONO:
+                raise ValueError("gas offers must be mono")
+            if self.losses_mode is not LossesMode.NONE:
+                raise ValueError("gas offers have no network losses")
+            if self.index == "pun":
+                if self.price_type is PriceType.VARIABLE:
+                    raise ValueError("variable gas offers need a psv/psbil index")
+        elif self.index != "pun":
+            raise ValueError("electricity offers are indexed on PUN")
 
         spread_keys = set(self.spread_eur_kwh)
         if spread_keys != set(expected):
