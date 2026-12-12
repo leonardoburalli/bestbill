@@ -176,6 +176,28 @@
         "title": "BandStructure",
         "type": "string"
       },
+      "BestCombination": {
+        "description": "Cheapest single-fuel electricity offer + cheapest single-fuel gas\noffer (suppliers may differ).",
+        "properties": {
+          "electricity": {
+            "$ref": "#/components/schemas/ResultItem"
+          },
+          "gas": {
+            "$ref": "#/components/schemas/GasResultItem"
+          },
+          "total_eur": {
+            "title": "Total Eur",
+            "type": "number"
+          }
+        },
+        "required": [
+          "electricity",
+          "gas",
+          "total_eur"
+        ],
+        "title": "BestCombination",
+        "type": "object"
+      },
       "BreakEvenStatus": {
         "description": "Classifies a variable offer's break-even PUN against the cheapest\neligible fixed offer (see ``bestbill.core.calculator._break_even_pun``):\n\n- ``CHEAPER_BELOW``: the normal case -- the variable offer is cheaper\n  than the best fixed offer for PUN values below the break-even point\n  (and more expensive above it).\n- ``NEVER_CHEAPER``: the break-even PUN is <= 0 -- the variable offer\n  is never cheaper than the best fixed offer at any non-negative PUN.\n- ``ALWAYS_CHEAPER``: the variable offer's cost slope (kWh × loss\n  multiplier) is <= 0, so it can't be compared as a break-even point;\n  in practice this only happens when there's no fixed offer to break\n  even against or the variable offer has zero/negative consumption\n  exposure -- kept for completeness, see the calculator docstring.",
         "enum": [
@@ -231,7 +253,28 @@
             "type": "string"
           },
           "counts": {
-            "$ref": "#/components/schemas/CatalogCounts"
+            "$ref": "#/components/schemas/CatalogCounts",
+            "description": "Electricity counts (unchanged meaning); see counts_by_commodity for gas."
+          },
+          "counts_by_commodity": {
+            "$ref": "#/components/schemas/CountsByCommodity"
+          },
+          "dual_pairs": {
+            "default": 0,
+            "description": "Electricity+gas offer pairs explicitly linked as dual fuel.",
+            "title": "Dual Pairs",
+            "type": "integer"
+          },
+          "gas_manual_parameters": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GasManualParametersMeta"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the catalogue has no gas data."
           },
           "licence": {
             "anyOf": [
@@ -267,6 +310,7 @@
           "age_days",
           "stale",
           "counts",
+          "counts_by_commodity",
           "sources",
           "attribution"
         ],
@@ -319,6 +363,15 @@
         ],
         "title": "CatalogSource",
         "type": "object"
+      },
+      "Commodity": {
+        "description": "What an offer sells. Catalogues published before gas support carry no\n``commodity`` key and load as ``ELECTRICITY``.",
+        "enum": [
+          "electricity",
+          "gas"
+        ],
+        "title": "Commodity",
+        "type": "string"
       },
       "CompareFilters": {
         "additionalProperties": false,
@@ -628,6 +681,22 @@
         "title": "CostBreakdown",
         "type": "object"
       },
+      "CountsByCommodity": {
+        "properties": {
+          "electricity": {
+            "$ref": "#/components/schemas/CatalogCounts"
+          },
+          "gas": {
+            "$ref": "#/components/schemas/CatalogCounts"
+          }
+        },
+        "required": [
+          "electricity",
+          "gas"
+        ],
+        "title": "CountsByCommodity",
+        "type": "object"
+      },
       "Discount": {
         "additionalProperties": false,
         "description": "A commercial discount (Sconto). Unconditional first-12-month\ndiscounts are priced into the estimate by the engine (see\n``bestbill.arera.policy``); conditional discounts are kept for display\nonly.",
@@ -760,6 +829,208 @@
         "title": "DiscountValidity",
         "type": "string"
       },
+      "DualCompareRequest": {
+        "additionalProperties": false,
+        "description": "Electricity + gas together. Residency and comune are shared.",
+        "properties": {
+          "electricity": {
+            "$ref": "#/components/schemas/DualElectricityInput"
+          },
+          "gas": {
+            "$ref": "#/components/schemas/DualGasInput"
+          },
+          "istat_comune": {
+            "anyOf": [
+              {
+                "pattern": "^\\d{6}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "6-digit ISTAT comune code, shared by both commodities.",
+            "title": "Istat Comune"
+          },
+          "offset": {
+            "default": 0,
+            "description": "`single_supplier` rows to skip (pagination).",
+            "minimum": 0.0,
+            "title": "Offset",
+            "type": "integer"
+          },
+          "residency": {
+            "default": "resident",
+            "enum": [
+              "resident",
+              "non_resident"
+            ],
+            "title": "Residency",
+            "type": "string"
+          },
+          "scenario_electricity": {
+            "discriminator": {
+              "mapping": {
+                "flat": "#/components/schemas/Flat",
+                "historical": "#/components/schemas/Historical",
+                "scaled": "#/components/schemas/Scaled"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Historical"
+              },
+              {
+                "$ref": "#/components/schemas/Scaled"
+              },
+              {
+                "$ref": "#/components/schemas/Flat"
+              }
+            ],
+            "title": "Scenario Electricity"
+          },
+          "scenario_gas": {
+            "discriminator": {
+              "mapping": {
+                "flat": "#/components/schemas/Flat",
+                "historical": "#/components/schemas/Historical",
+                "scaled": "#/components/schemas/Scaled"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Historical"
+              },
+              {
+                "$ref": "#/components/schemas/Scaled"
+              },
+              {
+                "$ref": "#/components/schemas/Flat"
+              }
+            ],
+            "title": "Scenario Gas"
+          },
+          "search": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Case- and accent-insensitive substring match on the supplier name, applied to `single_supplier` only (ranks unchanged).",
+            "title": "Search"
+          },
+          "top_n": {
+            "default": 50,
+            "description": "Max rows of `single_supplier` and of `linked_dual`.",
+            "maximum": 200.0,
+            "minimum": 1.0,
+            "title": "Top N",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "electricity",
+          "gas"
+        ],
+        "title": "DualCompareRequest",
+        "type": "object"
+      },
+      "DualCompareResponse": {
+        "properties": {
+          "assumptions_electricity": {
+            "$ref": "#/components/schemas/Assumptions"
+          },
+          "assumptions_gas": {
+            "$ref": "#/components/schemas/GasAssumptions"
+          },
+          "best_combination": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BestCombination"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "linked_dual": {
+            "items": {
+              "$ref": "#/components/schemas/LinkedDualItem"
+            },
+            "title": "Linked Dual",
+            "type": "array"
+          },
+          "single_supplier": {
+            "$ref": "#/components/schemas/SingleSupplierPage"
+          },
+          "snapshot_date": {
+            "format": "date",
+            "title": "Snapshot Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "snapshot_date",
+          "assumptions_electricity",
+          "assumptions_gas",
+          "best_combination",
+          "single_supplier",
+          "linked_dual"
+        ],
+        "title": "DualCompareResponse",
+        "type": "object"
+      },
+      "DualElectricityInput": {
+        "additionalProperties": false,
+        "properties": {
+          "committed_power_kw": {
+            "default": 3.0,
+            "exclusiveMinimum": 0.0,
+            "maximum": 30.0,
+            "title": "Committed Power Kw",
+            "type": "number"
+          },
+          "consumption": {
+            "items": {
+              "$ref": "#/components/schemas/MonthInput"
+            },
+            "maxItems": 12,
+            "minItems": 12,
+            "title": "Consumption",
+            "type": "array"
+          }
+        },
+        "required": [
+          "consumption"
+        ],
+        "title": "DualElectricityInput",
+        "type": "object"
+      },
+      "DualGasInput": {
+        "additionalProperties": false,
+        "properties": {
+          "consumption": {
+            "items": {
+              "$ref": "#/components/schemas/GasMonthInput"
+            },
+            "maxItems": 12,
+            "minItems": 12,
+            "title": "Consumption",
+            "type": "array"
+          }
+        },
+        "required": [
+          "consumption"
+        ],
+        "title": "DualGasInput",
+        "type": "object"
+      },
       "ErrorDetail": {
         "properties": {
           "field": {
@@ -813,6 +1084,575 @@
         "title": "Flat",
         "type": "object"
       },
+      "GasAssumptions": {
+        "additionalProperties": false,
+        "properties": {
+          "cost_label": {
+            "default": "costo vendita gas (IVA esclusa)",
+            "title": "Cost Label",
+            "type": "string"
+          },
+          "estimated_components": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Estimated Components",
+            "type": "array"
+          },
+          "index_months_used": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "type": "number"
+              },
+              "propertyNames": {
+                "format": "date"
+              },
+              "type": "object"
+            },
+            "title": "Index Months Used",
+            "type": "object"
+          },
+          "istat_comune": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Istat Comune"
+          },
+          "period_end": {
+            "format": "date",
+            "title": "Period End",
+            "type": "string"
+          },
+          "period_start": {
+            "format": "date",
+            "title": "Period Start",
+            "type": "string"
+          },
+          "residency": {
+            "default": "resident",
+            "enum": [
+              "resident",
+              "non_resident"
+            ],
+            "title": "Residency",
+            "type": "string"
+          },
+          "scenario": {
+            "discriminator": {
+              "mapping": {
+                "flat": "#/components/schemas/Flat",
+                "historical": "#/components/schemas/Historical",
+                "scaled": "#/components/schemas/Scaled"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Historical"
+              },
+              {
+                "$ref": "#/components/schemas/Scaled"
+              },
+              {
+                "$ref": "#/components/schemas/Flat"
+              }
+            ],
+            "title": "Scenario"
+          },
+          "statement": {
+            "title": "Statement",
+            "type": "string"
+          },
+          "substituted_index_months": {
+            "additionalProperties": {
+              "items": {
+                "format": "date",
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Substituted Index Months",
+            "type": "object"
+          }
+        },
+        "required": [
+          "period_start",
+          "period_end",
+          "index_months_used",
+          "substituted_index_months",
+          "scenario",
+          "statement"
+        ],
+        "title": "GasAssumptions",
+        "type": "object"
+      },
+      "GasCompareRequest": {
+        "additionalProperties": false,
+        "description": "12 consecutive months of household gas consumption (Smc). Processed in\nmemory and never stored or logged. Same semantics as `CompareRequest`.",
+        "properties": {
+          "consumption": {
+            "items": {
+              "$ref": "#/components/schemas/GasMonthInput"
+            },
+            "maxItems": 12,
+            "minItems": 12,
+            "title": "Consumption",
+            "type": "array"
+          },
+          "filters": {
+            "$ref": "#/components/schemas/CompareFilters"
+          },
+          "istat_comune": {
+            "anyOf": [
+              {
+                "pattern": "^\\d{6}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "6-digit ISTAT comune code; needed to see area-restricted offers.",
+            "title": "Istat Comune"
+          },
+          "offset": {
+            "default": 0,
+            "description": "Matching results to skip (pagination).",
+            "minimum": 0.0,
+            "title": "Offset",
+            "type": "integer"
+          },
+          "residency": {
+            "default": "resident",
+            "enum": [
+              "resident",
+              "non_resident"
+            ],
+            "title": "Residency",
+            "type": "string"
+          },
+          "scenario": {
+            "description": "Applies to the PSV/Psbil series (EUR/Smc); `flat.value` is a EUR/Smc level.",
+            "discriminator": {
+              "mapping": {
+                "flat": "#/components/schemas/Flat",
+                "historical": "#/components/schemas/Historical",
+                "scaled": "#/components/schemas/Scaled"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Historical"
+              },
+              {
+                "$ref": "#/components/schemas/Scaled"
+              },
+              {
+                "$ref": "#/components/schemas/Flat"
+              }
+            ],
+            "title": "Scenario"
+          },
+          "search": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Case- and accent-insensitive substring match on supplier or offer name, applied after ranking and filters (ranks unchanged).",
+            "title": "Search"
+          },
+          "top_n": {
+            "default": 50,
+            "maximum": 200.0,
+            "minimum": 1.0,
+            "title": "Top N",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "consumption"
+        ],
+        "title": "GasCompareRequest",
+        "type": "object"
+      },
+      "GasCompareResponse": {
+        "properties": {
+          "assumptions": {
+            "$ref": "#/components/schemas/GasAssumptions"
+          },
+          "excluded_by_reason": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Excluded By Reason",
+            "type": "object"
+          },
+          "excluded_count": {
+            "title": "Excluded Count",
+            "type": "integer"
+          },
+          "offset": {
+            "default": 0,
+            "title": "Offset",
+            "type": "integer"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/GasResultItem"
+            },
+            "title": "Results",
+            "type": "array"
+          },
+          "search_matching": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Search Matching"
+          },
+          "snapshot_date": {
+            "format": "date",
+            "title": "Snapshot Date",
+            "type": "string"
+          },
+          "total_eligible": {
+            "description": "Offers eligible for this household.",
+            "title": "Total Eligible",
+            "type": "integer"
+          },
+          "total_matching": {
+            "description": "Eligible offers matching the filters (ignores search).",
+            "title": "Total Matching",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "snapshot_date",
+          "assumptions",
+          "total_eligible",
+          "total_matching",
+          "results",
+          "excluded_count",
+          "excluded_by_reason"
+        ],
+        "title": "GasCompareResponse",
+        "type": "object"
+      },
+      "GasManualParametersMeta": {
+        "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
+          "ccr_eur_smc": {
+            "description": "CCR (EUR/Smc): a manually maintained estimate, not in the ARERA open data.",
+            "title": "Ccr Eur Smc",
+            "type": "number"
+          },
+          "stale": {
+            "description": "True when the manual value is older than 90 days (relative to today).",
+            "title": "Stale",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ccr_eur_smc",
+          "stale"
+        ],
+        "title": "GasManualParametersMeta",
+        "type": "object"
+      },
+      "GasMonthInput": {
+        "additionalProperties": false,
+        "properties": {
+          "month": {
+            "examples": [
+              "2025-09"
+            ],
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+            "title": "Month",
+            "type": "string"
+          },
+          "smc": {
+            "description": "Standard cubic metres (Smc) in the month.",
+            "maximum": 100000.0,
+            "minimum": 0.0,
+            "title": "Smc",
+            "type": "number"
+          }
+        },
+        "required": [
+          "month",
+          "smc"
+        ],
+        "title": "GasMonthInput",
+        "type": "object"
+      },
+      "GasResultItem": {
+        "description": "One ranked gas offer. ``cost_eur`` is the gas sales cost only, before\nVAT (see ``assumptions.cost_label``); ``rank`` and ``delta_vs_best_eur``\nare within the filtered list (never changed by ``search``). The CCV\n(commercial fee) is in ``breakdown.fixed_fees``; regulated components\nthe offer declares are in ``breakdown.dispatching`` /\n``regulated_components_eur``.",
+        "properties": {
+          "applied_discounts": {
+            "items": {
+              "$ref": "#/components/schemas/AppliedDiscount"
+            },
+            "title": "Applied Discounts",
+            "type": "array"
+          },
+          "break_even_index_eur_smc": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Break Even Index Eur Smc"
+          },
+          "break_even_status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BreakEvenStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "breakdown": {
+            "$ref": "#/components/schemas/CostBreakdown"
+          },
+          "commodity": {
+            "const": "gas",
+            "default": "gas",
+            "title": "Commodity",
+            "type": "string"
+          },
+          "conditional_discounts": {
+            "items": {
+              "$ref": "#/components/schemas/Discount"
+            },
+            "title": "Conditional Discounts",
+            "type": "array"
+          },
+          "cost_eur": {
+            "title": "Cost Eur",
+            "type": "number"
+          },
+          "delta_vs_best_eur": {
+            "title": "Delta Vs Best Eur",
+            "type": "number"
+          },
+          "duration_months": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Months"
+          },
+          "duration_open_ended": {
+            "default": false,
+            "title": "Duration Open Ended",
+            "type": "boolean"
+          },
+          "energy_discount_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Energy Discount Pct"
+          },
+          "energy_price_after_discounts_eur_smc": {
+            "title": "Energy Price After Discounts Eur Smc",
+            "type": "number"
+          },
+          "energy_price_eur_smc": {
+            "description": "Advertised unit price (EUR/Smc, ex VAT): listed price (fixed) or spread over the index (index_spread).",
+            "title": "Energy Price Eur Smc",
+            "type": "number"
+          },
+          "energy_price_kind": {
+            "enum": [
+              "fixed",
+              "index_spread"
+            ],
+            "title": "Energy Price Kind",
+            "type": "string"
+          },
+          "estimated_components": {
+            "description": "Regulated components priced with a manual estimate (today: [\"ccr\"]).",
+            "items": {
+              "type": "string"
+            },
+            "title": "Estimated Components",
+            "type": "array"
+          },
+          "eur_per_smc_effective": {
+            "title": "Eur Per Smc Effective",
+            "type": "number"
+          },
+          "index": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pun",
+                  "psv",
+                  "psbil"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "psv or psbil for variable offers.",
+            "title": "Index"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "offer_id": {
+            "title": "Offer Id",
+            "type": "string"
+          },
+          "one_off_fee_eur": {
+            "default": 0.0,
+            "title": "One Off Fee Eur",
+            "type": "number"
+          },
+          "price_type": {
+            "$ref": "#/components/schemas/PriceType"
+          },
+          "rank": {
+            "title": "Rank",
+            "type": "integer"
+          },
+          "regulated_components_eur": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Regulated Components Eur",
+            "type": "object"
+          },
+          "source": {
+            "$ref": "#/components/schemas/OfferSource"
+          },
+          "supplier": {
+            "title": "Supplier",
+            "type": "string"
+          },
+          "supplier_name_source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SupplierNameSource"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "supplier_vat": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supplier Vat"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "valid_from": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid From"
+          },
+          "valid_to": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid To"
+          }
+        },
+        "required": [
+          "offer_id",
+          "rank",
+          "supplier",
+          "name",
+          "supplier_vat",
+          "supplier_name_source",
+          "url",
+          "source",
+          "price_type",
+          "valid_from",
+          "valid_to",
+          "cost_eur",
+          "delta_vs_best_eur",
+          "eur_per_smc_effective",
+          "energy_price_eur_smc",
+          "energy_price_kind",
+          "energy_price_after_discounts_eur_smc",
+          "breakdown"
+        ],
+        "title": "GasResultItem",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -842,6 +1682,18 @@
           "catalog_loaded": {
             "title": "Catalog Loaded",
             "type": "boolean"
+          },
+          "gas_loaded": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "True when the loaded catalogue carries gas offers (schema 4+). Omitted while no catalogue is loaded.",
+            "title": "Gas Loaded"
           },
           "snapshot_date": {
             "anyOf": [
@@ -885,6 +1737,38 @@
           }
         },
         "title": "Historical",
+        "type": "object"
+      },
+      "LinkedDualItem": {
+        "description": "An explicitly linked dual-fuel electricity+gas pair.",
+        "properties": {
+          "delta_vs_best_combination_eur": {
+            "title": "Delta Vs Best Combination Eur",
+            "type": "number"
+          },
+          "electricity": {
+            "$ref": "#/components/schemas/ResultItem"
+          },
+          "gas": {
+            "$ref": "#/components/schemas/GasResultItem"
+          },
+          "rank": {
+            "title": "Rank",
+            "type": "integer"
+          },
+          "total_eur": {
+            "title": "Total Eur",
+            "type": "number"
+          }
+        },
+        "required": [
+          "rank",
+          "electricity",
+          "gas",
+          "total_eur",
+          "delta_vs_best_combination_eur"
+        ],
+        "title": "LinkedDualItem",
         "type": "object"
       },
       "MonthInput": {
@@ -956,6 +1840,18 @@
           "band_structure": {
             "$ref": "#/components/schemas/BandStructure"
           },
+          "commodity": {
+            "$ref": "#/components/schemas/Commodity",
+            "default": "electricity"
+          },
+          "dual_partner_ids": {
+            "description": "Ids of the linked offers of the other commodity.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Dual Partner Ids",
+            "type": "array"
+          },
           "duration_months": {
             "anyOf": [
               {
@@ -984,6 +1880,12 @@
           },
           "price_type": {
             "$ref": "#/components/schemas/PriceType"
+          },
+          "single_fuel": {
+            "default": true,
+            "description": "False for offers sold only together with the other commodity.",
+            "title": "Single Fuel",
+            "type": "boolean"
           },
           "source": {
             "$ref": "#/components/schemas/OfferSource"
@@ -1293,6 +2195,56 @@
         "title": "ResultItem",
         "type": "object"
       },
+      "SampleGasHousehold": {
+        "description": "Gas sample (`/api/sample?commodity=gas`); same months as the\nelectricity sample, so a dual request can reuse both.",
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "location": {
+            "title": "Location",
+            "type": "string"
+          },
+          "months": {
+            "items": {
+              "$ref": "#/components/schemas/SampleGasMonth"
+            },
+            "title": "Months",
+            "type": "array"
+          }
+        },
+        "required": [
+          "location",
+          "description",
+          "months"
+        ],
+        "title": "SampleGasHousehold",
+        "type": "object"
+      },
+      "SampleGasMonth": {
+        "description": "One month of gas consumption, in the shape `/api/compare/gas` accepts.",
+        "properties": {
+          "month": {
+            "examples": [
+              "2025-09"
+            ],
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+            "title": "Month",
+            "type": "string"
+          },
+          "smc": {
+            "title": "Smc",
+            "type": "number"
+          }
+        },
+        "required": [
+          "month",
+          "smc"
+        ],
+        "title": "SampleGasMonth",
+        "type": "object"
+      },
       "SampleHousehold": {
         "properties": {
           "description": {
@@ -1362,6 +2314,93 @@
           "factor"
         ],
         "title": "Scaled",
+        "type": "object"
+      },
+      "SingleSupplierItem": {
+        "description": "A supplier's cheapest electricity + cheapest gas single-fuel offers.",
+        "properties": {
+          "delta_vs_best_combination_eur": {
+            "title": "Delta Vs Best Combination Eur",
+            "type": "number"
+          },
+          "electricity": {
+            "$ref": "#/components/schemas/ResultItem"
+          },
+          "gas": {
+            "$ref": "#/components/schemas/GasResultItem"
+          },
+          "rank": {
+            "title": "Rank",
+            "type": "integer"
+          },
+          "supplier": {
+            "title": "Supplier",
+            "type": "string"
+          },
+          "supplier_vat": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supplier Vat"
+          },
+          "total_eur": {
+            "title": "Total Eur",
+            "type": "number"
+          }
+        },
+        "required": [
+          "rank",
+          "supplier",
+          "supplier_vat",
+          "electricity",
+          "gas",
+          "total_eur",
+          "delta_vs_best_combination_eur"
+        ],
+        "title": "SingleSupplierItem",
+        "type": "object"
+      },
+      "SingleSupplierPage": {
+        "properties": {
+          "offset": {
+            "default": 0,
+            "title": "Offset",
+            "type": "integer"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/SingleSupplierItem"
+            },
+            "title": "Results",
+            "type": "array"
+          },
+          "search_matching": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Search Matching"
+          },
+          "total": {
+            "description": "Suppliers with both commodities (ignores search).",
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "results"
+        ],
+        "title": "SingleSupplierPage",
         "type": "object"
       },
       "SupplierNameSource": {
@@ -1527,6 +2566,124 @@
         "summary": "Compare Offers"
       }
     },
+    "/api/compare/dual": {
+      "post": {
+        "description": "Electricity + gas together (backtest, commodity cost before VAT).\n\n- `best_combination`: cheapest single-fuel electricity + cheapest\n  single-fuel gas offer, suppliers may differ.\n- `single_supplier`: per supplier with both, its cheapest of each\n  (paginated with `top_n`/`offset`; `search` filters by supplier name,\n  ranks unchanged).\n- `linked_dual`: explicitly linked dual-fuel pairs (up to `top_n`).",
+        "operationId": "compare_dual_offers_api_compare_dual_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DualCompareRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DualCompareResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Body over 64 KB."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Catalogue not loaded yet, or it has no gas offers."
+          }
+        },
+        "summary": "Compare Dual Offers"
+      }
+    },
+    "/api/compare/gas": {
+      "post": {
+        "description": "Gas backtest: what today's gas offers would have cost on your last 12\nmonths of Smc and the PSV/Psbil series. Gas sales cost only (energy,\ncommercial fee, regulated components the offer declares), before VAT.\nSame ranking/filter/search/pagination semantics as `/api/compare`.",
+        "operationId": "compare_gas_offers_api_compare_gas_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GasCompareRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GasCompareResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Body over 64 KB."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Catalogue not loaded yet, or it has no gas offers."
+          }
+        },
+        "summary": "Compare Gas Offers"
+      }
+    },
     "/api/comuni": {
       "get": {
         "operationId": "comuni_api_comuni_get",
@@ -1592,8 +2749,25 @@
     },
     "/api/offers": {
       "get": {
+        "description": "``commodity`` (electricity | gas) selects the offer pool (default\nelectricity). Only when it is given explicitly do items also carry\n``commodity``, ``single_fuel`` and ``dual_partner_ids``; without it the\nresponse is exactly the pre-gas one.",
         "operationId": "list_offers_api_offers_get",
         "parameters": [
+          {
+            "in": "query",
+            "name": "commodity",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Commodity"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Commodity"
+            }
+          },
           {
             "in": "query",
             "name": "price_type",
@@ -1721,17 +2895,47 @@
     },
     "/api/sample": {
       "get": {
+        "description": "Synthetic household. ``commodity=gas`` returns ``months[].smc`` (Smc)\ninstead of ``months[].kwh``; both samples cover the same months.",
         "operationId": "sample_api_sample_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "commodity",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Commodity",
+              "default": "electricity"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SampleHousehold"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SampleHousehold"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SampleGasHousehold"
+                    }
+                  ],
+                  "title": "Response Sample Api Sample Get"
                 }
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Sample"

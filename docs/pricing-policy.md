@@ -307,3 +307,25 @@ electricity_scenario, gas_scenario, …)` takes a mixed offer list and returns a
 - `delta_vs_best_combination_eur` = pair total − best combination total (negative
   if a pair beats it). The result also carries both assumptions
   (`electricity_assumptions`, `gas_assumptions`) and both excluded lists.
+
+### API: gas and dual fuel
+- `POST /api/compare/gas` mirrors `/api/compare`: ranks (`rank`,
+  `delta_vs_best_eur`) are computed within the `filters`, `search` keeps those
+  ranks and sets `search_matching`, pagination via `top_n`/`offset`. Items are
+  `GasResultItem` (`commodity: "gas"`, `energy_price_eur_smc`,
+  `eur_per_smc_effective`, `index` psv|psbil, `energy_price_kind`
+  fixed|index_spread, `break_even_index_eur_smc`, `regulated_components_eur`,
+  `estimated_components`, CCV in `breakdown.fixed_fees`). The `scenario` applies
+  to PSV and Psbil (`flat.value` in EUR/Smc). Assumptions are `GasAssumptions`.
+- `POST /api/compare/dual`: `residency` and `istat_comune` are shared;
+  scenarios are per commodity. `best_combination`/`single_supplier`/
+  `linked_dual` are the `compare_dual` results with the result items of both
+  commodities; `single_supplier` is paginated (`top_n`, `offset`) and `search`
+  matches the supplier name (ranks unchanged); `linked_dual` is capped at
+  `top_n`. v1 has no per-commodity filters.
+- Gas data come from the catalogue (offers, PSV/Psbil, CPR/GRAD/QVD, and the
+  manual CCR in `gas_manual`, flagged `stale` after 90 days). A schema-3
+  catalogue has none: the gas endpoints answer 503.
+- Backward compatibility: electricity requests/responses are unchanged;
+  `/api/health` adds `gas_loaded` and `/api/offers` adds `commodity`,
+  `single_fuel`, `dual_partner_ids` to items only when `commodity` is passed.

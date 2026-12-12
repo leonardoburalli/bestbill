@@ -13,10 +13,11 @@ import hashlib
 import json
 import logging
 import os
+import re
 import tempfile
 import threading
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -25,7 +26,8 @@ import httpx
 
 from bestbill import clock
 from bestbill.catalog.store import CatalogStore
-from bestbill.core.models import Offer, PunSeries
+from bestbill.core.gas_models import GasRegulatedParameters
+from bestbill.core.models import Commodity, Offer, PunSeries
 
 log = logging.getLogger(__name__)
 
@@ -71,6 +73,19 @@ class CatalogSnapshot:
     attribution: str
     stats: dict[str, Any]
     manifest: dict[str, Any]
+    #: Gas side (empty on schema-3 / electricity-only catalogues).
+    gas_offers: tuple[Offer, ...] = ()
+    gas_indices: dict[str, PunSeries] = field(default_factory=dict)
+    gas_params: GasRegulatedParameters = field(default_factory=GasRegulatedParameters)
+    gas_stats: dict[str, Any] = field(default_factory=dict)
+    #: ``{"ccr_eur_smc": float, "as_of": date | None}`` or ``None``.
+    gas_manual: dict[str, Any] | None = None
+    #: Number of distinct electricity+gas pairs linked by ``dual_partner_ids``.
+    dual_pairs: int = 0
+
+    @property
+    def gas_loaded(self) -> bool:
+        return bool(self.gas_offers)
 
     def age_days(self, today: date | None = None) -> int:
         return ((today or clock.today()) - self.snapshot_date).days
@@ -87,8 +102,32 @@ def load_snapshot(
             offers = tuple(store.offers(limit=1_000_000))
             pun = store.pun_series()
             stats = store.stats()
+            gas_offers = tuple(store.offers(limit=1_000_000, commodity=Commodity.GAS))
+            gas_stats = store.stats(Commodity.GAS)
+            gas_indices: dict[str, PunSeries] = {}
+            gas_params = GasRegulatedParameters()
+            gas_manual: dict[str, Any] | None = None
+            if gas_offers:
+                gas_indices = {n: store.index_series(n) for n in ("psv", "psbil")}
+                values = {
+                    **store.parameters("gas_placet"),
+                    **store.parameters("gas_mlibero"),
+                    **store.parameters("gas_manual"),
+                }
+                gas_params = GasRegulatedParameters.from_mapping(values)
+                manual = store.parameters("gas_manual")
+                if "ccr_eur_smc" in manual:
+                    gas_manual = {
+                        "ccr_eur_smc": manual["ccr_eur_smc"],
+                        "as_of": _parse_as_of(
+                            store.parameter_descriptions("gas_manual").get(
+                                "ccr_eur_smc", ""
+                            )
+                        ),
+                    }
     except Exception as exc:  # sqlite3.Error, KeyError, ValueError, ...
         raise CatalogError(f"cannot open catalogue: {type(exc).__name__}") from exc
+    dual_pairs = _count_dual_pairs(offers, gas_offers)
     manifest: dict[str, Any] = {}
     if manifest_path is not None and manifest_path.is_file():
         try:
@@ -104,7 +143,29 @@ def load_snapshot(
         attribution=meta.get("attribution", ""),
         stats=stats,
         manifest=manifest,
+        gas_offers=gas_offers,
+        gas_indices=gas_indices,
+        gas_params=gas_params,
+        gas_stats=gas_stats,
+        gas_manual=gas_manual,
+        dual_pairs=dual_pairs,
     )
+
+
+_AS_OF = re.compile(r"as of (\d{4}-\d{2}-\d{2})")
+
+
+def _parse_as_of(description: str) -> date | None:
+    match = _AS_OF.search(description)
+    return date.fromisoformat(match.group(1)) if match else None
+
+
+def _count_dual_pairs(electricity: tuple[Offer, ...], gas: tuple[Offer, ...]) -> int:
+    pairs: set[frozenset[str]] = set()
+    for offer in (*electricity, *gas):
+        for partner in offer.dual_partner_ids:
+            pairs.add(frozenset((offer.id, partner)))
+    return len(pairs)
 
 
 def _parse_manifest(raw: bytes) -> dict[str, Any]:
@@ -287,6 +348,12 @@ class CatalogProvider:
                 attribution=loaded.attribution,
                 stats=loaded.stats,
                 manifest=manifest,
+                gas_offers=loaded.gas_offers,
+                gas_indices=loaded.gas_indices,
+                gas_params=loaded.gas_params,
+                gas_stats=loaded.gas_stats,
+                gas_manual=loaded.gas_manual,
+                dual_pairs=loaded.dual_pairs,
             )
             os.replace(tmp, cache / SQLITE_ASSET)
             (cache / "state.json").write_text(
