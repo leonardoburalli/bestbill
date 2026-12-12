@@ -87,3 +87,10 @@ export const ClockIcon = (p: IconProps) => (
     <path d="M12 7v5l3 2" />
   </Base>
 )
+
+export const BoltIcon = (p: IconProps) => (
+  <Base {...p}><path d="M13 2.5L5 13.5h6l-1 8 8-11h-6l1-8z" /></Base>
+)
+export const FlameIcon = (p: IconProps) => (
+  <Base {...p}><path d="M12 21.5c3.6 0 6-2.5 6-5.8 0-2.4-1.3-4-2.6-5.4-.9-1-1.4-2-1.4-3.3-2.4 1.3-3.4 3.4-3.6 5.2-1-.6-1.6-1.6-1.8-2.9C7.3 11 6 13 6 15.7c0 3.3 2.4 5.8 6 5.8z" /></Base>
+)

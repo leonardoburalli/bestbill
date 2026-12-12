@@ -8,9 +8,12 @@ import type { ConsumptionForm } from './formState'
 export default function HouseholdFields({
   cf,
   search,
+  showPower = true,
 }: {
   cf: ConsumptionForm
   search: ReturnType<typeof useComuniSearch>
+  /** La potenza impegnata riguarda solo la luce. */
+  showPower?: boolean
 }) {
   const { form, patch, check, mapped, attempted } = cf
   const powerId = useId()
@@ -54,6 +57,7 @@ export default function HouseholdFields({
         </div>
       </fieldset>
 
+      {showPower && (
       <div>
         <label htmlFor={powerId} className="mb-1.5 block text-sm font-semibold">
           Potenza impegnata
@@ -79,6 +83,7 @@ export default function HouseholdFields({
         </p>
         {powerErr && <FieldError id={powerErrId}>{powerErr}</FieldError>}
       </div>
+      )}
     </div>
   )
 }

@@ -26,8 +26,15 @@ export type SupplierNameSource = 'arera' | 'placet' | 'domain' | 'vat'
 
 // ── Health / Meta ──────────────────────────────────────────────────────────
 
+export type Commodity = 'electricity' | 'gas'
+/** Reference index: PUN (electricity), PSV or Psbil (gas). */
+export type IndexName = 'pun' | 'psv' | 'psbil'
+
 export interface Health {
   status: 'ok'
+  version?: string
+  /** True when the catalogue carries gas offers. Missing on older API versions / no catalogue: treat as false. */
+  gas_loaded?: boolean | null
   catalog_loaded: boolean
   snapshot_date: string | null
   catalog_age_days: number | null
@@ -47,11 +54,27 @@ export interface CatalogSource {
   file_date: string | null
 }
 
+export interface CountsByCommodity {
+  electricity: CatalogCounts
+  gas: CatalogCounts
+}
+
+export interface GasManualParametersMeta {
+  ccr_eur_smc: number
+  as_of: string | null
+  stale: boolean
+}
+
 export interface CatalogMeta {
   snapshot_date: string
   age_days: number
   stale: boolean
   counts: CatalogCounts
+  /** Missing on older API versions. */
+  counts_by_commodity?: CountsByCommodity
+  /** Number of electricity+gas linked (joint) offers. Missing on older API versions. */
+  dual_pairs?: number
+  gas_manual_parameters?: GasManualParametersMeta | null
   sources: CatalogSource[]
   licence: string | null
   attribution: string
@@ -68,6 +91,17 @@ export interface SampleHousehold {
   location: string
   description: string
   months: SampleMonth[]
+}
+
+export interface SampleGasMonth {
+  month: string // YYYY-MM
+  smc: number
+}
+
+export interface SampleGasHousehold {
+  location: string
+  description: string
+  months: SampleGasMonth[]
 }
 
 // ── Comuni ─────────────────────────────────────────────────────────────────
@@ -244,4 +278,158 @@ export interface ValidationErrorResponse {
 
 export interface ErrorResponse {
   detail: string
+}
+
+// ── Gas ────────────────────────────────────────────────────────────────────
+
+export interface GasMonthInput {
+  month: string // YYYY-MM
+  smc: number
+}
+
+export interface GasCompareRequest {
+  consumption: GasMonthInput[] // exactly 12
+  residency: Residency
+  istat_comune?: string | null
+  /** Applies to the PSV/Psbil series; flat.value is a €/Smc level. */
+  scenario?: Scenario
+  filters?: CompareFilters
+  top_n?: number // 1..200
+  offset?: number
+  search?: string | null
+}
+
+export type GasPriceKind = 'fixed' | 'index_spread'
+
+export interface GasResultItem {
+  commodity: 'gas'
+  offer_id: string
+  rank: number
+  supplier: string
+  name: string
+  supplier_vat: string | null
+  supplier_name_source: SupplierNameSource | null
+  url: string | null
+  source: OfferSource
+  price_type: PriceType
+  valid_from: string | null
+  valid_to: string | null
+  cost_eur: number
+  delta_vs_best_eur: number
+  /** Total cost ÷ Smc: includes CCV, regulated components and other costs. */
+  eur_per_smc_effective: number
+  /** Advertised price (before discounts). For 'index_spread' only the spread over the index. */
+  energy_price_eur_smc: number
+  energy_price_kind: GasPriceKind
+  /** Index of an 'index_spread' offer; null for fixed offers. */
+  index: IndexName | null
+  energy_price_after_discounts_eur_smc: number
+  energy_discount_pct?: number | null
+  /** breakdown.dispatching holds the regulated components for gas ("componenti regolate"). */
+  breakdown: CostBreakdown
+  break_even_index_eur_smc?: number | null
+  break_even_status?: BreakEvenStatus | null
+  one_off_fee_eur?: number
+  conditional_discounts?: Discount[]
+  applied_discounts?: AppliedDiscount[]
+  regulated_components_eur?: Record<string, number>
+  /** Components that are estimated, e.g. ["ccr"]. */
+  estimated_components?: string[]
+  duration_months?: number | null
+  duration_open_ended?: boolean
+}
+
+export interface GasAssumptions {
+  period_start: string
+  period_end: string
+  /** index name → (ISO first-of-month → €/Smc) */
+  index_months_used: Record<string, Record<string, number>>
+  substituted_index_months: Record<string, string[]>
+  scenario: Scenario
+  statement: string
+  residency: Residency
+  istat_comune: string | null
+  cost_label: string
+  estimated_components?: string[]
+}
+
+export interface GasCompareResponse {
+  snapshot_date: string
+  assumptions: GasAssumptions
+  total_eligible: number
+  total_matching: number
+  search_matching?: number | null
+  offset?: number
+  results: GasResultItem[]
+  excluded_count: number
+  excluded_by_reason: Record<string, number>
+}
+
+// ── Dual (luce e gas insieme) ──────────────────────────────────────────────
+
+export interface DualElectricityInput {
+  consumption: MonthInput[] // exactly 12
+  committed_power_kw?: number
+}
+
+export interface DualGasInput {
+  consumption: GasMonthInput[] // exactly 12, same months as electricity
+}
+
+export interface DualCompareRequest {
+  electricity: DualElectricityInput
+  gas: DualGasInput
+  residency: Residency
+  istat_comune?: string | null
+  scenario_electricity?: Scenario
+  scenario_gas?: Scenario
+  /** Max rows of single_supplier and linked_dual. */
+  top_n?: number
+  /** single_supplier rows to skip (pagination). */
+  offset?: number
+  /** Supplier-name match, applied to single_supplier only. */
+  search?: string | null
+}
+
+/** Cheapest electricity offer + cheapest gas offer (suppliers may differ). */
+export interface BestCombination {
+  electricity: ResultItem
+  gas: GasResultItem
+  total_eur: number
+}
+
+export interface SingleSupplierItem {
+  rank: number
+  supplier: string
+  supplier_vat: string | null
+  electricity: ResultItem
+  gas: GasResultItem
+  total_eur: number
+  delta_vs_best_combination_eur: number
+}
+
+export interface SingleSupplierPage {
+  /** Suppliers with both commodities (ignores search). */
+  total: number
+  search_matching?: number | null
+  offset?: number
+  results: SingleSupplierItem[]
+}
+
+export interface LinkedDualItem {
+  rank: number
+  electricity: ResultItem
+  gas: GasResultItem
+  total_eur: number
+  /** Negative = cheaper than the best separate combination. */
+  delta_vs_best_combination_eur: number
+}
+
+export interface DualCompareResponse {
+  snapshot_date: string
+  assumptions_electricity: Assumptions
+  assumptions_gas: GasAssumptions
+  best_combination: BestCombination | null
+  single_supplier: SingleSupplierPage
+  linked_dual: LinkedDualItem[]
 }

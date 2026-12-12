@@ -58,4 +58,17 @@ describe('api', () => {
     fetchMock.mockRejectedValue(abort)
     await expect(api.health()).rejects.toBe(abort)
   })
+
+  it('sampleGas / compareGas / compareDual hit the gas endpoints', async () => {
+    fetchMock.mockImplementation(async () => json({}))
+    await api.sampleGas()
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/sample?commodity=gas')
+    await api.compareGas({ consumption: [], residency: 'resident' })
+    expect(fetchMock.mock.calls[1][0]).toBe('/api/compare/gas')
+    expect(fetchMock.mock.calls[1][1].method).toBe('POST')
+    expect(fetchMock.mock.calls[1][1].headers).toEqual({ 'Content-Type': 'application/json' })
+    await api.compareDual({} as never)
+    expect(fetchMock.mock.calls[2][0]).toBe('/api/compare/dual')
+    expect(fetchMock.mock.calls[2][1].method).toBe('POST')
+  })
 })

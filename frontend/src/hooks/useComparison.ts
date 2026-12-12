@@ -1,115 +1,59 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, ApiError } from '../api'
-import type { CompareRequest, CompareResponse } from '../types'
+import { api } from '../api'
+import type {
+  CompareRequest,
+  CompareResponse,
+  DualCompareRequest,
+  DualCompareResponse,
+  GasCompareRequest,
+  GasCompareResponse,
+} from '../types'
+import { usePagedComparison, type PagedConfig } from './usePagedComparison'
 
-export const SLOW_AFTER_MS = 4_000
+export { SLOW_AFTER_MS, type ComparisonStatus } from './usePagedComparison'
 
-export type ComparisonStatus = 'idle' | 'loading' | 'success' | 'error'
-
-const toApiError = (e: unknown) => (e instanceof ApiError ? e : new ApiError('Errore imprevisto. Riprova.', 0))
-
-/**
- * One comparison at a time. `run` replaces the data (page 1); `loadMore` asks for the next page
- * (offset = results already loaded) and appends it. Starting any request aborts the one in flight,
- * and a response from an aborted request is dropped, so a late page can never land on newer data.
- */
-export function useComparison() {
-  const [status, setStatus] = useState<ComparisonStatus>('idle')
-  const [data, setDataState] = useState<CompareResponse | null>(null)
-  const [error, setError] = useState<ApiError | null>(null)
-  const [slow, setSlow] = useState(false)
-  const [loadingMore, setLoadingMore] = useState(false)
-  const [moreError, setMoreError] = useState<ApiError | null>(null)
-  const controllerRef = useRef<AbortController | null>(null)
-  const slowTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const dataRef = useRef<CompareResponse | null>(null)
-  const inFlightRef = useRef<'run' | 'more' | null>(null)
-
-  const setData = useCallback((d: CompareResponse | null) => {
-    dataRef.current = d
-    setDataState(d)
-  }, [])
-
-  const cancel = useCallback(() => {
-    controllerRef.current?.abort()
-    controllerRef.current = null
-    inFlightRef.current = null
-    if (slowTimerRef.current) clearTimeout(slowTimerRef.current)
-    slowTimerRef.current = null
-    setLoadingMore(false)
-  }, [])
-
-  useEffect(() => cancel, [cancel])
-
-  const run = useCallback(
-    (req: CompareRequest) => {
-      cancel()
-      const controller = new AbortController()
-      controllerRef.current = controller
-      inFlightRef.current = 'run'
-      setStatus('loading')
-      setError(null)
-      setMoreError(null)
-      setSlow(false)
-      slowTimerRef.current = setTimeout(() => setSlow(true), SLOW_AFTER_MS)
-      api
-        .compare(req, controller.signal)
-        .then((res) => {
-          if (controller.signal.aborted) return
-          cancel()
-          setData(res)
-          setSlow(false)
-          setStatus('success')
-        })
-        .catch((e: unknown) => {
-          if (controller.signal.aborted) return
-          if (e instanceof DOMException && e.name === 'AbortError') return
-          cancel()
-          setSlow(false)
-          setError(toApiError(e))
-          setStatus('error')
-        })
-    },
-    [cancel, setData],
-  )
-
-  /** Next page. Ignored while another request is in flight or when there is nothing loaded yet.
-   *  The caller passes the same request as the data on screen; the offset is added here. */
-  const loadMore = useCallback(
-    (req: CompareRequest) => {
-      const base = dataRef.current
-      if (!base || inFlightRef.current) return
-      const controller = new AbortController()
-      controllerRef.current = controller
-      inFlightRef.current = 'more'
-      setLoadingMore(true)
-      setMoreError(null)
-      api
-        .compare({ ...req, offset: base.results.length }, controller.signal)
-        .then((res) => {
-          if (controller.signal.aborted) return
-          cancel()
-          const seen = new Set(base.results.map((r) => r.offer_id))
-          setData({ ...res, results: [...base.results, ...res.results.filter((r) => !seen.has(r.offer_id))] })
-        })
-        .catch((e: unknown) => {
-          if (controller.signal.aborted) return
-          if (e instanceof DOMException && e.name === 'AbortError') return
-          cancel()
-          setMoreError(toApiError(e))
-        })
-    },
-    [cancel, setData],
-  )
-
-  const reset = useCallback(() => {
-    cancel()
-    setStatus('idle')
-    setData(null)
-    setError(null)
-    setMoreError(null)
-    setSlow(false)
-  }, [cancel, setData])
-
-  return { status, data, error, slow, loadingMore, moreError, run, loadMore, reset }
+const electricity: PagedConfig<CompareRequest, CompareResponse> = {
+  fetchPage: (req, signal) => api.compare(req, signal),
+  count: (d) => d.results.length,
+  withOffset: (req, offset) => ({ ...req, offset }),
+  merge: (base, next) => {
+    const seen = new Set(base.results.map((r) => r.offer_id))
+    return { ...next, results: [...base.results, ...next.results.filter((r) => !seen.has(r.offer_id))] }
+  },
 }
+
+const gas: PagedConfig<GasCompareRequest, GasCompareResponse> = {
+  fetchPage: (req, signal) => api.compareGas(req, signal),
+  count: (d) => d.results.length,
+  withOffset: (req, offset) => ({ ...req, offset }),
+  merge: (base, next) => {
+    const seen = new Set(base.results.map((r) => r.offer_id))
+    return { ...next, results: [...base.results, ...next.results.filter((r) => !seen.has(r.offer_id))] }
+  },
+}
+
+/** Pagination applies to `single_supplier`; best combination and linked offers come from the first page. */
+const dual: PagedConfig<DualCompareRequest, DualCompareResponse> = {
+  fetchPage: (req, signal) => api.compareDual(req, signal),
+  count: (d) => d.single_supplier.results.length,
+  withOffset: (req, offset) => ({ ...req, offset }),
+  merge: (base, next) => {
+    const seen = new Set(base.single_supplier.results.map((r) => r.supplier))
+    return {
+      ...base,
+      single_supplier: {
+        ...next.single_supplier,
+        results: [
+          ...base.single_supplier.results,
+          ...next.single_supplier.results.filter((r) => !seen.has(r.supplier)),
+        ],
+      },
+    }
+  },
+}
+
+/** Electricity comparison (unchanged behaviour). */
+export const useComparison = () => usePagedComparison(electricity)
+/** Gas comparison: same abort/stale/paging semantics. */
+export const useGasComparison = () => usePagedComparison(gas)
+/** Dual comparison: `loadMore` pages `single_supplier`. */
+export const useDualComparison = () => usePagedComparison(dual)

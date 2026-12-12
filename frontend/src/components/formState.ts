@@ -16,12 +16,27 @@ import {
   suggestEndMonth,
 } from '../lib/portaleConsumi'
 import type { ImportedMonth, MergedImport, PortaleFile } from '../lib/portaleConsumi'
-import type { CompareFilters, CompareRequest, Comune, Residency, Scenario } from '../types'
+import { validateGasRows } from '../lib/gas'
+import type { GasMonthRow } from '../lib/gas'
+import { buildDualRequest, buildGasRequest } from '../lib/requests'
+import type {
+  CompareFilters,
+  CompareRequest,
+  Comune,
+  DualCompareRequest,
+  GasCompareRequest,
+  Residency,
+  Scenario,
+} from '../types'
+
+/** Cosa si sta confrontando. Tutti e tre i moduli restano nello stato: cambiare scelta non cancella nulla. */
+export type Mode = 'electricity' | 'gas' | 'dual'
 
 export type Cell = { kwh: string; f1: string; f2: string; f3: string }
 export type CellField = keyof Cell
 
 export interface FormState {
+  mode: Mode
   /** Primo mese (YYYY-MM) dei 12 mesi di riferimento. L'ultimo è sempre start + 11. */
   start: string
   cells: Cell[]
@@ -32,6 +47,10 @@ export interface FormState {
   useBands: boolean
   residency: Residency
   power: string
+  /** Smc dei 12 mesi (testo, come per la luce). Stesso periodo `start`. */
+  gas: string[]
+  /** Smc dei mesi usciti dal periodo. */
+  gasStash: Record<string, string>
 }
 
 const emptyCell = (): Cell => ({ kwh: '', f1: '', f2: '', f3: '' })
@@ -68,6 +87,9 @@ export interface ImportReport {
 
 export function initialForm(): FormState {
   return {
+    mode: 'electricity',
+    gas: Array.from({ length: 12 }, () => ''),
+    gasStash: {},
     start: startFromEnd(lastCompleteMonth()),
     cells: Array.from({ length: 12 }, emptyCell),
     stash: {},
@@ -96,6 +118,80 @@ export function rowsOf(form: FormState): MonthRow[] {
     f2: parseItalianNumber(c.f2),
     f3: parseItalianNumber(c.f3),
   }))
+}
+
+export function gasRowsOf(form: FormState): GasMonthRow[] {
+  const months = buildMonths(form.start)
+  return form.gas.map((g, i) => ({ month: months[i], kwh: parseItalianNumber(g), f1: null, f2: null, f3: null }))
+}
+
+/** Sposta i valori del gas sul nuovo periodo, per mese di calendario (come per la luce). */
+function shiftGas(f: FormState, start: string): Pick<FormState, 'gas' | 'gasStash'> {
+  if (start === f.start) return { gas: f.gas, gasStash: f.gasStash }
+  const kept: Record<string, string> = { ...f.gasStash }
+  buildMonths(f.start).forEach((m, i) => {
+    if (f.gas[i].trim()) kept[m] = f.gas[i]
+    else delete kept[m]
+  })
+  const months = buildMonths(start)
+  const gas = months.map((m) => kept[m] ?? '')
+  const gasStash = { ...kept }
+  months.forEach((m) => delete gasStash[m])
+  return { gas, gasStash }
+}
+
+/** Sposta i valori della luce sul nuovo periodo. I mesi che restano conservano ciò che c'è scritto, quelli nuovi si
+ *  riempiono dal file importato (se c'è) oppure restano vuoti. I mesi che escono vengono messi da parte. */
+function shiftElectricity(f: FormState, start: string): Pick<FormState, 'cells' | 'stash'> {
+  if (start === f.start) return { cells: f.cells, stash: f.stash }
+  const kept: Record<string, Cell> = { ...f.stash }
+  buildMonths(f.start).forEach((m, i) => {
+    if (!isEmptyCell(f.cells[i])) kept[m] = f.cells[i]
+    else delete kept[m]
+  })
+  const fromFile = f.imported ? applyImport(f.imported, endFromStart(start), f.useBands).rows : []
+  const byMonth = new Map(fromFile.map((r) => [r.month, r]))
+  const months = buildMonths(start)
+  const cells = months.map((m) => {
+    if (kept[m]) return kept[m]
+    const r = byMonth.get(m)
+    return r && r.kwh !== null ? cellFromRow(r) : emptyCell()
+  })
+  const stash = { ...kept }
+  months.forEach((m) => delete stash[m])
+  return { cells, stash }
+}
+
+export interface GasRowFeedback {
+  smc?: string
+  touched: boolean
+}
+
+export interface GasCheck {
+  ok: boolean
+  rows: GasRowFeedback[]
+  totalSmc: number
+  filled: number
+}
+
+const GAS_NOT_A_NUMBER = 'Scrivi un numero, per esempio 90 oppure 90,5.'
+
+export function checkGas(form: FormState): GasCheck {
+  const rows = gasRowsOf(form)
+  const v = validateGasRows(rows)
+  const fb: GasRowFeedback[] = form.gas.map((g, i) => {
+    const bad = g.trim() !== '' && rows[i].kwh === null
+    return {
+      smc: bad ? GAS_NOT_A_NUMBER : v.issues.find((x) => x.index === i)?.message,
+      touched: g.trim() !== '',
+    }
+  })
+  return {
+    ok: fb.every((f) => !f.smc),
+    rows: fb,
+    totalSmc: v.totalSmc,
+    filled: rows.filter((r) => r.kwh !== null).length,
+  }
 }
 
 export interface RowFeedback {
@@ -185,29 +281,64 @@ export function buildRequest(
   }
 }
 
+export function buildGasReq(
+  form: FormState,
+  comune: Comune | null,
+  scenario: Scenario,
+  filters: CompareFilters,
+  search?: string,
+): GasCompareRequest {
+  return buildGasRequest({
+    rows: gasRowsOf(form),
+    residency: form.residency,
+    istatComune: comune?.codice ?? null,
+    scenario,
+    filters,
+    search,
+    topN: PAGE_SIZE,
+  })
+}
+
+export function buildDualReq(form: FormState, comune: Comune | null, search?: string): DualCompareRequest {
+  return buildDualRequest({
+    electricityMonths: toRequestMonths(rowsOf(form), form.useBands),
+    committedPowerKw: parseItalianNumber(form.power) ?? 3,
+    gasRows: gasRowsOf(form),
+    residency: form.residency,
+    istatComune: comune?.codice ?? null,
+    search,
+    topN: PAGE_SIZE,
+  })
+}
+
 /* ── Errori 422 del server, riportati sui campi giusti ─────────────────── */
 
 export interface ServerErrorMap {
   rows: Record<number, { kwh?: string; bands?: string; general?: string }>
+  gasRows: Record<number, string>
   comune?: string
   power?: string
   general: string[]
 }
 
-const ROW_RE = /^consumption\[(\d+)\](?:\.(\w+))?$/
+const ROW_RE = /^(?:(electricity|gas)\.)?consumption\[(\d+)\](?:\.(\w+))?$/
 
 export function mapServerErrors(errors: FieldError[]): ServerErrorMap {
-  const out: ServerErrorMap = { rows: {}, general: [] }
+  const out: ServerErrorMap = { rows: {}, gasRows: {}, general: [] }
   for (const e of errors) {
     const m = ROW_RE.exec(e.field)
     if (m) {
-      const i = Number(m[1])
+      const i = Number(m[2])
+      if (m[1] === 'gas' || m[3] === 'smc') {
+        out.gasRows[i] = e.message
+        continue
+      }
       const row = (out.rows[i] ??= {})
-      if (m[2] === 'kwh') row.kwh = e.message
-      else if (m[2] === 'f1' || m[2] === 'f2' || m[2] === 'f3') row.bands = e.message
+      if (m[3] === 'kwh') row.kwh = e.message
+      else if (m[3] === 'f1' || m[3] === 'f2' || m[3] === 'f3') row.bands = e.message
       else row.general = e.message
     } else if (e.field === 'istat_comune') out.comune = e.message
-    else if (e.field === 'committed_power_kw') out.power = e.message
+    else if (e.field === 'committed_power_kw' || e.field === 'electricity.committed_power_kw') out.power = e.message
     else out.general.push(e.message)
   }
   return out
@@ -216,6 +347,8 @@ export function mapServerErrors(errors: FieldError[]): ServerErrorMap {
 /** Campi del server che richiedono di tornare al passo 1. */
 export const isInputField = (field: string) =>
   field.startsWith('consumption') ||
+  field.startsWith('electricity.') ||
+  field.startsWith('gas.') ||
   field === 'istat_comune' ||
   field === 'committed_power_kw' ||
   field === 'residency'
@@ -263,25 +396,7 @@ export function useConsumptionForm() {
    * oppure restano vuoti. I mesi che escono vengono messi da parte e tornano se si torna indietro.
    */
   const setPeriod = useCallback((start: string) => {
-    setForm((f) => {
-      if (start === f.start) return f
-      const kept: Record<string, Cell> = { ...f.stash }
-      buildMonths(f.start).forEach((m, i) => {
-        if (!isEmptyCell(f.cells[i])) kept[m] = f.cells[i]
-        else delete kept[m]
-      })
-      const fromFile = f.imported ? applyImport(f.imported, endFromStart(start), f.useBands).rows : []
-      const byMonth = new Map(fromFile.map((r) => [r.month, r]))
-      const months = buildMonths(start)
-      const cells = months.map((m) => {
-        if (kept[m]) return kept[m]
-        const r = byMonth.get(m)
-        return r && r.kwh !== null ? cellFromRow(r) : emptyCell()
-      })
-      const stash = { ...kept }
-      months.forEach((m) => delete stash[m])
-      return { ...f, start, cells, stash }
-    })
+    setForm((f) => (start === f.start ? f : { ...f, ...shiftElectricity(f, start), ...shiftGas(f, start), start }))
     setServerErrors([])
   }, [])
 
@@ -290,6 +405,7 @@ export function useConsumptionForm() {
     (data: { start: string; rows: MonthRow[]; hasBands: boolean }, why: string) => {
       setForm((f) => ({
         ...f,
+        ...shiftGas(f, data.start || f.start),
         start: data.start || f.start,
         useBands: data.hasBands,
         stash: {},
@@ -305,6 +421,40 @@ export function useConsumptionForm() {
       setPortaleFiles([])
       setPortaleProblem(null)
       setNote(why)
+    },
+    [setNote],
+  )
+
+  const setMode = useCallback((mode: Mode) => {
+    setForm((f) => (f.mode === mode ? f : { ...f, mode }))
+    setServerErrors([])
+    setAttempted(false)
+    setNoteRaw(null)
+  }, [])
+
+  const setGasCells = useCallback((fn: (cells: string[]) => string[]) => {
+    setForm((f) => ({ ...f, gas: fn(f.gas) }))
+    setServerErrors([])
+  }, [])
+
+  const setGasCell = useCallback(
+    (i: number, value: string) => setGasCells((cells) => cells.map((c, j) => (j === i ? value : c))),
+    [setGasCells],
+  )
+
+  /** Carica 12 mesi di gas da un esempio. `why` = null lascia il messaggio com'è (esempio "luce e gas": un messaggio solo). */
+  const applyGasRows = useCallback(
+    (data: { start: string; rows: GasMonthRow[] }, why: string | null) => {
+      setForm((f) => ({
+        ...f,
+        start: data.start || f.start,
+        gasStash: {},
+        gas: Array.from({ length: 12 }, (_, i) => numToText(data.rows[i]?.kwh ?? null)),
+        // se il periodo cambia, i valori della luce seguono i mesi di calendario
+        ...(data.start && data.start !== f.start ? shiftElectricity(f, data.start) : {}),
+      }))
+      setServerErrors([])
+      if (why) setNote(why)
     },
     [setNote],
   )
@@ -346,6 +496,7 @@ export function useConsumptionForm() {
     const res = applyImport(merged.months, end, merged.hasBands)
     setForm((f) => ({
       ...f,
+      ...shiftGas(f, startFromEnd(end)),
       start: startFromEnd(end),
       useBands: merged.hasBands,
       stash: {},
@@ -414,6 +565,7 @@ export function useConsumptionForm() {
   )
 
   const check = useMemo(() => checkForm(form), [form])
+  const gasCheck = useMemo(() => checkGas(form), [form])
   const mapped = useMemo(() => mapServerErrors(serverErrors), [serverErrors])
 
   return {
@@ -422,6 +574,10 @@ export function useConsumptionForm() {
     setCell,
     setCells,
     setPeriod,
+    setMode,
+    setGasCell,
+    setGasCells,
+    applyGasRows,
     applyRows,
     addPortaleFiles,
     removePortaleFile,
@@ -430,6 +586,7 @@ export function useConsumptionForm() {
     forgetImport,
     report,
     check,
+    gasCheck,
     serverErrors,
     setServerErrors,
     mapped,

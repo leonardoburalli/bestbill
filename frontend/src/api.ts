@@ -3,7 +3,12 @@ import type {
   Comune,
   CompareRequest,
   CompareResponse,
+  DualCompareRequest,
+  DualCompareResponse,
+  GasCompareRequest,
+  GasCompareResponse,
   Health,
+  SampleGasHousehold,
   SampleHousehold,
 } from './types'
 
@@ -97,10 +102,26 @@ export const api = {
   catalogMeta: (signal?: AbortSignal) =>
     request<CatalogMeta>('/api/catalog/meta', { signal }),
   sample: (signal?: AbortSignal) => request<SampleHousehold>('/api/sample', { signal }),
+  sampleGas: (signal?: AbortSignal) =>
+    request<SampleGasHousehold>('/api/sample?commodity=gas', { signal }),
   comuni: (q: string, signal?: AbortSignal) =>
     request<Comune[]>(`/api/comuni?q=${encodeURIComponent(q)}`, { signal }),
   compare: (body: CompareRequest, signal?: AbortSignal) =>
     request<CompareResponse>('/api/compare', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal,
+    }),
+  compareGas: (body: GasCompareRequest, signal?: AbortSignal) =>
+    request<GasCompareResponse>('/api/compare/gas', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal,
+    }),
+  compareDual: (body: DualCompareRequest, signal?: AbortSignal) =>
+    request<DualCompareResponse>('/api/compare/dual', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),

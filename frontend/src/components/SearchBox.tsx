@@ -7,17 +7,23 @@ export default function SearchBox({
   value,
   busy,
   onChange,
+  label = 'Cerca fornitore o offerta',
+  placeholder = 'Per esempio: Plenitude, Fixa Time…',
+  help = 'La posizione e la differenza restano quelle dell\'elenco completo, con i tuoi filtri.',
 }: {
   value: string
   busy?: boolean
   onChange: (v: string) => void
+  label?: string
+  placeholder?: string
+  help?: string
 }) {
   const id = useId()
   const helpId = useId()
   return (
     <div role="search">
       <label htmlFor={id} className="mb-1.5 block text-sm font-semibold">
-        Cerca fornitore o offerta
+        {label}
       </label>
       <div className="relative max-w-xl">
         <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-ink-soft">
@@ -30,7 +36,7 @@ export default function SearchBox({
           maxLength={100}
           autoComplete="off"
           enterKeyHint="search"
-          placeholder="Per esempio: Plenitude, Fixa Time…"
+          placeholder={placeholder}
           aria-describedby={helpId}
           aria-busy={busy || undefined}
           onChange={(e) => onChange(e.target.value)}
@@ -51,7 +57,7 @@ export default function SearchBox({
         )}
       </div>
       <p id={helpId} className="mt-1.5 text-[0.8rem] leading-snug text-ink-soft">
-        La posizione e la differenza restano quelle dell'elenco completo, con i tuoi filtri.
+        {help}
       </p>
     </div>
   )

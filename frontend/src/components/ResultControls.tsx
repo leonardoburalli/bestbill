@@ -18,6 +18,7 @@ type Mode = Scenario['kind']
 const fmtInput = (n: number) => String(n).replace('.', ',')
 
 export default function ResultControls({
+  commodity = 'electricity',
   scenario,
   filters,
   busy,
@@ -25,6 +26,8 @@ export default function ResultControls({
   onScenario,
   onFilters,
 }: {
+  /** Luce: PUN in €/kWh. Gas: PSV (e Psbil) in €/Smc. */
+  commodity?: 'electricity' | 'gas'
   scenario: Scenario
   filters: CompareFilters
   busy: boolean
@@ -32,11 +35,14 @@ export default function ResultControls({
   onScenario: (s: Scenario) => void
   onFilters: (f: CompareFilters) => void
 }) {
+  const gas = commodity === 'gas'
+  const idx = gas ? 'PSV' : 'PUN'
+  const unit = gas ? '€/Smc' : '€/kWh'
   const [mode, setMode] = useState<Mode>(scenario.kind)
   const [pct, setPct] = useState(() =>
     scenario.kind === 'scaled' ? fmtInput(Math.round((scenario.factor - 1) * 100)) : '10',
   )
-  const [flat, setFlat] = useState(() => (scenario.kind === 'flat' ? fmtInput(scenario.value) : '0,12'))
+  const [flat, setFlat] = useState(() => (scenario.kind === 'flat' ? fmtInput(scenario.value) : gas ? '0,45' : '0,12'))
   const [touched, setTouched] = useState(false)
   const pctId = useId()
   const flatId = useId()
@@ -47,7 +53,7 @@ export default function ResultControls({
   const pctNum = parseItalianNumber(pct)
   const flatNum = parseItalianNumber(flat)
   const pctErr = pctNum === null ? 'Scrivi un numero, per esempio 20 oppure -15.' : pctNum <= -100 ? 'La variazione deve essere superiore a -100%.' : undefined
-  const flatErr = flatNum === null ? 'Scrivi un prezzo in €/kWh, per esempio 0,12.' : flatNum < 0 ? 'Il prezzo non può essere negativo.' : undefined
+  const flatErr = flatNum === null ? gas ? 'Scrivi un prezzo in €/Smc, per esempio 0,45.' : 'Scrivi un prezzo in €/kWh, per esempio 0,12.' : flatNum < 0 ? 'Il prezzo non può essere negativo.' : undefined
 
   const apply = () => {
     setTouched(true)
@@ -127,7 +133,7 @@ export default function ResultControls({
 
         <div>
           <Segmented<Mode>
-            legend="Se il PUN nei prossimi 12 mesi…"
+            legend={`Se il ${idx} nei prossimi 12 mesi…`}
             name="f-scenario"
             value={mode}
             options={[
@@ -142,15 +148,17 @@ export default function ResultControls({
             }}
           />
           <p id={helpId} className="mt-2 max-w-md text-sm leading-relaxed text-ink-soft">
-            Il PUN è il prezzo all'ingrosso dell'energia. «Ripete il periodo» vuol dire che, mese per mese,
-            segue lo stesso andamento del periodo indicato. Cambia solo il costo delle offerte a prezzo
-            variabile: quelle a prezzo fisso restano uguali.
+            {gas
+              ? "Il PSV è il prezzo all'ingrosso del gas. Lo scenario vale anche per le offerte legate al Psbil. "
+              : "Il PUN è il prezzo all'ingrosso dell'energia. "}
+            «Ripete il periodo» vuol dire che, mese per mese, segue lo stesso andamento del periodo indicato.
+            Cambia solo il costo delle offerte a prezzo variabile: quelle a prezzo fisso restano uguali.
           </p>
 
           {mode === 'scaled' && (
             <div className="mt-3">
               <label htmlFor={pctId} className="block text-sm font-semibold">
-                Se il PUN nei prossimi 12 mesi cambiasse, di quanto rispetto al periodo indicato?
+                Se il {idx} nei prossimi 12 mesi cambiasse, di quanto rispetto al periodo indicato?
               </label>
               <div className="mt-1.5 flex flex-wrap items-start gap-2">
                 <div className="relative w-36">
@@ -169,7 +177,7 @@ export default function ResultControls({
                 </div>
                 <button type="button" onClick={apply} disabled={busy} className={btnSecondary}>Applica</button>
               </div>
-              <p className="mt-1 text-xs text-ink-soft">Per esempio 20 = PUN più alto del 20%; -15 = più basso del 15%.</p>
+              <p className="mt-1 text-xs text-ink-soft">Per esempio 20 = {idx} più alto del 20%; -15 = più basso del 15%.</p>
               {touched && pctErr && <FieldError>{pctErr}</FieldError>}
             </div>
           )}
@@ -177,7 +185,7 @@ export default function ResultControls({
           {mode === 'flat' && (
             <div className="mt-3">
               <label htmlFor={flatId} className="block text-sm font-semibold">
-                Se il PUN nei prossimi 12 mesi fosse in media pari a
+                Se il {idx} nei prossimi 12 mesi fosse in media pari a
               </label>
               <div className="mt-1.5 flex flex-wrap items-start gap-2">
                 <div className="relative w-44">
@@ -192,7 +200,7 @@ export default function ResultControls({
                     aria-describedby={helpId}
                     className={`${inputBase} ${inputBorder(touched && !!flatErr)} tabular pr-16 text-right`}
                   />
-                  <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-ink-soft">€/kWh</span>
+                  <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-ink-soft">{unit}</span>
                 </div>
                 <button type="button" onClick={apply} disabled={busy} className={btnSecondary}>Applica</button>
               </div>

@@ -1,11 +1,11 @@
 import { Bar, BarChart, CartesianGrid, Cell, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { formatEur, formatEurCompact } from '../lib/format'
-import type { ResultItem } from '../types'
+import type { ResultLike } from './commodity'
 
 const short = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s)
 
 /** Grafico a barre delle prime offerte (caricato solo quando serve). */
-export default function OfferChart({ items }: { items: ResultItem[] }) {
+export default function OfferChart({ items }: { items: ResultLike[] }) {
   const data = items.slice(0, 10).map((r, i) => ({
     id: r.offer_id,
     pos: `${r.rank}. ${short(r.supplier, 22)}`,

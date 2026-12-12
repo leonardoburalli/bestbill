@@ -1,6 +1,7 @@
 import { useId, useRef, useState } from 'react'
 import { api, ApiError } from '../api'
 import { parsePastedValues, rowsFromApi } from '../lib/consumption'
+import { gasRowsFromApi } from '../lib/gas'
 import { formatMonthLong, lastCompleteMonth } from '../lib/months'
 import type { SampleMonth } from '../types'
 import { ClipboardIcon, CloseIcon, HomeIcon, InfoIcon, LockIcon, UploadIcon } from './icons'
@@ -9,19 +10,44 @@ import { monthAbbrYear, numToText } from './formState'
 import type { ConsumptionForm, LoadedFile } from './formState'
 
 type Panel = 'portale' | 'paste' | 'sample' | null
+type Kind = Exclude<Panel, null>
+export type Target = 'electricity' | 'gas'
 
-export default function DataShortcuts({ cf }: { cf: ConsumptionForm }) {
+const COLS: Record<number, string> = { 1: 'sm:grid-cols-1', 2: 'sm:grid-cols-2', 3: 'sm:grid-cols-3' }
+
+/**
+ * Scorciatoie per compilare i consumi. `target` dice quali consumi si compilano (luce o gas);
+ * `kinds` quali scorciatoie mostrare (il gas non ha l'importazione da Portale Consumi);
+ * `bothSamples` = l'esempio carica luce e gas insieme ("Luce e gas insieme").
+ */
+export default function DataShortcuts({
+  cf,
+  target = 'electricity',
+  kinds = target === 'gas' ? ['paste', 'sample'] : ['portale', 'paste', 'sample'],
+  bothSamples = false,
+}: {
+  cf: ConsumptionForm
+  target?: Target
+  kinds?: Kind[]
+  bothSamples?: boolean
+}) {
   const [open, setOpen] = useState<Panel>(null)
+  const uid = useId()
 
-  const tabs: { id: Exclude<Panel, null>; label: string; hint: string; icon: React.ReactNode }[] = [
-    { id: 'portale', label: 'Importa da Portale Consumi', hint: 'uno o due file CSV, letti sul tuo dispositivo', icon: <UploadIcon /> },
-    { id: 'paste', label: 'Incolla 12 valori', hint: 'da bolletta o foglio di calcolo', icon: <ClipboardIcon /> },
-    { id: 'sample', label: 'Prova con un esempio', hint: 'una famiglia di prova', icon: <HomeIcon /> },
-  ]
+  const all: Record<Kind, { label: string; hint: string; icon: React.ReactNode }> = {
+    portale: { label: 'Importa da Portale Consumi', hint: 'uno o due file CSV, letti sul tuo dispositivo', icon: <UploadIcon /> },
+    paste: { label: 'Incolla 12 valori', hint: 'da bolletta o foglio di calcolo', icon: <ClipboardIcon /> },
+    sample: {
+      label: 'Prova con un esempio',
+      hint: bothSamples ? 'luce e gas di una famiglia di prova' : 'una famiglia di prova',
+      icon: <HomeIcon />,
+    },
+  }
+  const tabs = kinds.map((id) => ({ id, ...all[id] }))
 
   return (
     <div>
-      <div className="grid gap-2 sm:grid-cols-3" role="group" aria-label="Modi rapidi per inserire i consumi">
+      <div className={`grid gap-2 ${COLS[tabs.length] ?? 'sm:grid-cols-3'}`} role="group" aria-label={target === 'gas' ? 'Modi rapidi per inserire i consumi di gas' : 'Modi rapidi per inserire i consumi'}>
         {tabs.map((t) => {
           const active = open === t.id
           return (
@@ -29,7 +55,7 @@ export default function DataShortcuts({ cf }: { cf: ConsumptionForm }) {
               key={t.id}
               type="button"
               aria-expanded={active}
-              aria-controls={`panel-${t.id}`}
+              aria-controls={`${uid}-${t.id}`}
               onClick={() => setOpen(active ? null : t.id)}
               className={`flex items-center gap-3 rounded-xl border px-4 py-3 text-left transition-colors ${
                 active
@@ -48,10 +74,10 @@ export default function DataShortcuts({ cf }: { cf: ConsumptionForm }) {
       </div>
 
       {open && (
-        <div id={`panel-${open}`} className="mt-3 rounded-xl border border-line bg-paper p-4 animate-rise">
+        <div id={`${uid}-${open}`} className="mt-3 rounded-xl border border-line bg-paper p-4 animate-rise">
           {open === 'portale' && <PortaleImport cf={cf} />}
-          {open === 'paste' && <PasteBox cf={cf} onDone={() => setOpen(null)} />}
-          {open === 'sample' && <SampleLoader cf={cf} onDone={() => setOpen(null)} />}
+          {open === 'paste' && <PasteBox cf={cf} target={target} onDone={() => setOpen(null)} />}
+          {open === 'sample' && <SampleLoader cf={cf} target={target} both={bothSamples} onDone={() => setOpen(null)} />}
         </div>
       )}
     </div>
@@ -60,7 +86,8 @@ export default function DataShortcuts({ cf }: { cf: ConsumptionForm }) {
 
 /* ── Incolla ───────────────────────────────────────────────────────────── */
 
-function PasteBox({ cf, onDone }: { cf: ConsumptionForm; onDone: () => void }) {
+function PasteBox({ cf, target, onDone }: { cf: ConsumptionForm; target: Target; onDone: () => void }) {
+  const unit = target === 'gas' ? 'Smc' : 'kWh'
   const [text, setText] = useState('')
   const [error, setError] = useState<string | null>(null)
   const id = useId()
@@ -81,9 +108,15 @@ function PasteBox({ cf, onDone }: { cf: ConsumptionForm; onDone: () => void }) {
       return
     }
     setError(null)
-    cf.setCells((cells) => cells.map((c, i) => ({ ...c, kwh: numToText(values[i]) })))
-    cf.forgetImport()
-    cf.setNote(`Ho inserito i 12 valori incollati a partire da ${formatMonthLong(cf.form.start)}. Controllali qui sotto.`)
+    if (target === 'gas') {
+      cf.setGasCells((cells) => cells.map((_, i) => numToText(values[i])))
+    } else {
+      cf.setCells((cells) => cells.map((c, i) => ({ ...c, kwh: numToText(values[i]) })))
+      cf.forgetImport()
+    }
+    cf.setNote(
+      `Ho inserito i 12 valori ${target === 'gas' ? 'di gas ' : ''}incollati a partire da ${formatMonthLong(cf.form.start)}. Controllali qui sotto.`,
+    )
     setText('')
     onDone()
   }
@@ -91,7 +124,7 @@ function PasteBox({ cf, onDone }: { cf: ConsumptionForm; onDone: () => void }) {
   return (
     <div>
       <label htmlFor={id} className="block text-sm font-semibold">
-        Incolla qui i 12 consumi mensili in kWh
+        Incolla qui i 12 consumi mensili {target === 'gas' ? 'di gas ' : ''}in {unit}
       </label>
       <p className="mt-0.5 text-sm text-ink-soft">
         Un valore per mese, dal più vecchio al più recente, a partire da {formatMonthLong(cf.form.start)}. Vanno
@@ -104,7 +137,7 @@ function PasteBox({ cf, onDone }: { cf: ConsumptionForm; onDone: () => void }) {
         onChange={(e) => setText(e.target.value)}
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? errId : undefined}
-        placeholder={'180\n165\n210\n…'}
+        placeholder={target === 'gas' ? '90\n75\n120\n…' : '180\n165\n210\n…'}
         className={`${inputBase} ${inputBorder(!!error)} tabular mt-2 font-mono text-sm`}
       />
       {error && (
@@ -317,7 +350,7 @@ function PortaleImport({ cf }: { cf: ConsumptionForm }) {
 
 /* ── Esempio ───────────────────────────────────────────────────────────── */
 
-function SampleLoader({ cf, onDone }: { cf: ConsumptionForm; onDone: () => void }) {
+function SampleLoader({ cf, target, both, onDone }: { cf: ConsumptionForm; target: Target; both: boolean; onDone: () => void }) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -325,9 +358,19 @@ function SampleLoader({ cf, onDone }: { cf: ConsumptionForm; onDone: () => void 
     setLoading(true)
     setError(null)
     try {
-      const s = await api.sample()
-      const months: SampleMonth[] = s.months
-      cf.applyRows(rowsFromApi(months), `Esempio caricato: ${s.description.replace(/[.\s]+$/, '')}. Puoi modificare i valori.`)
+      const clean = (d: string) => d.replace(/\s*Stessi mesi dell'esempio elettrico\.?/i, '').replace(/[.\s]+$/, '')
+      if (both) {
+        const [e, g] = await Promise.all([api.sample(), api.sampleGas()])
+        cf.applyRows(rowsFromApi(e.months as SampleMonth[]), 'Esempio caricato: luce e gas di una famiglia di prova (dati inventati). Puoi modificare i valori.')
+        cf.applyGasRows(gasRowsFromApi(g.months), null)
+      } else if (target === 'gas') {
+        const g = await api.sampleGas()
+        cf.applyGasRows(gasRowsFromApi(g.months), `Esempio caricato: ${clean(g.description)}. Puoi modificare i valori.`)
+      } else {
+        const s = await api.sample()
+        const months: SampleMonth[] = s.months
+        cf.applyRows(rowsFromApi(months), `Esempio caricato: ${s.description.replace(/[.\s]+$/, '')}. Puoi modificare i valori.`)
+      }
       onDone()
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Non riesco a caricare l\'esempio. Riprova.')
@@ -339,7 +382,7 @@ function SampleLoader({ cf, onDone }: { cf: ConsumptionForm; onDone: () => void 
   return (
     <div>
       <p className="text-sm text-ink-soft">
-        Carica i consumi di una famiglia di prova per vedere come funziona il confronto. Poi potrai cambiare i
+        Carica i consumi di {both ? 'luce e gas di ' : target === 'gas' ? 'gas di ' : ''}una famiglia di prova per vedere come funziona il confronto. Poi potrai cambiare i
         valori con i tuoi.
       </p>
       <button type="button" onClick={load} disabled={loading} className={`${btnSecondary} mt-3`}>

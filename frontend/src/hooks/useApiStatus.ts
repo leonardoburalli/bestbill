@@ -83,5 +83,7 @@ export function useApiStatus() {
   }, [attempt])
 
   const retry = useCallback(() => setAttempt((n) => n + 1), [])
-  return { status, health, meta, retry }
+  /** Gas / dual comparisons are offered only when the API says the catalogue carries gas offers. */
+  const gasAvailable = health?.gas_loaded === true
+  return { status, health, meta, gasAvailable, retry }
 }

@@ -9,7 +9,7 @@ import {
   startMonthOptions,
 } from '../lib/months'
 import { parsePastedValues } from '../lib/consumption'
-import { formatKwh } from '../lib/format'
+import { formatKwh, formatSmc } from '../lib/format'
 import { CheckIcon } from './icons'
 import { FieldError, inputBase, inputBorder } from './ui'
 import { numToText } from './formState'
@@ -27,34 +27,17 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 const withCurrent = (opts: string[], current: string) =>
   (opts.includes(current) ? opts : [...opts, current]).sort().reverse()
 
-export default function MonthGrid({ cf }: { cf: ConsumptionForm }) {
-  const { form, check, mapped, attempted, patch, setCell, setCells, setPeriod } = cf
-  const months = buildMonths(form.start)
+/** Periodo di 12 mesi (Da / A): uno solo, condiviso da luce e gas. */
+export function PeriodSelector({ cf, shared = false }: { cf: ConsumptionForm; shared?: boolean }) {
+  const { form, setPeriod } = cf
   const fromId = useId()
   const toId = useId()
   const periodHelpId = useId()
-  const bandsHelpId = useId()
-
   const end = endFromStart(form.start)
   const fromOpts = withCurrent(startMonthOptions(), form.start)
   const toOpts = withCurrent(endMonthOptions(), end)
-  const importedSet = form.imported ? new Set(form.imported.map((m) => m.month)) : null
-
-  const focusField = (i: number, f: CellField) =>
-    document.getElementById(`${f}-${i}`)?.focus()
-
-  const onPaste = (i: number, field: CellField, e: React.ClipboardEvent<HTMLInputElement>) => {
-    const values = parsePastedValues(e.clipboardData.getData('text'))
-    if (values.length < 2) return
-    e.preventDefault()
-    setCells((cells) =>
-      cells.map((c, j) => (j >= i && j - i < values.length ? { ...c, [field]: numToText(values[j - i]) } : c)),
-    )
-  }
-
   return (
-    <div>
-      <fieldset aria-describedby={periodHelpId}>
+    <fieldset aria-describedby={periodHelpId}>
         <legend className="mb-1.5 text-sm font-semibold">Periodo dei consumi (12 mesi)</legend>
         <div className="flex flex-wrap items-end gap-x-3 gap-y-3">
           <div>
@@ -96,10 +79,33 @@ export default function MonthGrid({ cf }: { cf: ConsumptionForm }) {
         <p id={periodHelpId} className="mt-2 max-w-xl text-sm leading-relaxed text-ink-soft">
           Sono sempre 12 mesi di fila: se cambi uno dei due, si sposta anche l'altro. L'ultimo mese che puoi
           scegliere è {formatMonthLong(lastCompleteMonth())}, l'ultimo concluso. I valori dei mesi che restano
-          nel periodo si mantengono.
+          nel periodo si mantengono.{shared ? ' Vale per luce e gas: i due consumi devono riferirsi agli stessi 12 mesi.' : ''}
         </p>
-      </fieldset>
+    </fieldset>
+  )
+}
 
+/** Consumi di luce in kWh, con le fasce se servono. */
+export function ElectricityGrid({ cf }: { cf: ConsumptionForm }) {
+  const { form, check, mapped, attempted, patch, setCell, setCells } = cf
+  const months = buildMonths(form.start)
+  const bandsHelpId = useId()
+  const importedSet = form.imported ? new Set(form.imported.map((m) => m.month)) : null
+
+  const focusField = (i: number, f: CellField) =>
+    document.getElementById(`${f}-${i}`)?.focus()
+
+  const onPaste = (i: number, field: CellField, e: React.ClipboardEvent<HTMLInputElement>) => {
+    const values = parsePastedValues(e.clipboardData.getData('text'))
+    if (values.length < 2) return
+    e.preventDefault()
+    setCells((cells) =>
+      cells.map((c, j) => (j >= i && j - i < values.length ? { ...c, [field]: numToText(values[j - i]) } : c)),
+    )
+  }
+
+  return (
+    <div>
       <label className="mt-5 flex cursor-pointer items-start gap-3 rounded-xl border border-line bg-paper px-4 py-3">
         <input
           type="checkbox"
@@ -224,6 +230,84 @@ export default function MonthGrid({ cf }: { cf: ConsumptionForm }) {
           Totale: <strong className="tabular text-base text-ink">{formatKwh(check.totalKwh)}</strong>
         </span>
       </p>
+    </div>
+  )
+}
+
+/** Consumi di gas in Smc: un valore per mese, niente fasce. */
+export function GasGrid({ cf }: { cf: ConsumptionForm }) {
+  const { form, gasCheck, mapped, attempted, setGasCell, setGasCells } = cf
+  const months = buildMonths(form.start)
+
+  const onPaste = (i: number, e: React.ClipboardEvent<HTMLInputElement>) => {
+    const values = parsePastedValues(e.clipboardData.getData('text'))
+    if (values.length < 2) return
+    e.preventDefault()
+    setGasCells((cells) => cells.map((c, j) => (j >= i && j - i < values.length ? numToText(values[j - i]) : c)))
+  }
+
+  return (
+    <div>
+      <ol className="grid gap-x-8 gap-y-3 md:grid-flow-col md:grid-rows-6">
+        {months.map((ym, i) => {
+          const fb = gasCheck.rows[i]
+          const msg = mapped.gasRows[i] ?? (attempted || fb.touched ? fb.smc : undefined)
+          const errId = `smc-${i}-err`
+          return (
+            <li key={ym} className="grid grid-cols-[8.5rem_1fr] items-start gap-x-3 gap-y-2">
+              <label htmlFor={`smc-${i}`} className="pt-2.5 font-medium first-letter:uppercase">
+                {formatMonthLong(ym)}
+              </label>
+              <div>
+                <div className="relative">
+                  <input
+                    id={`smc-${i}`}
+                    type="text"
+                    inputMode="decimal"
+                    autoComplete="off"
+                    value={form.gas[i]}
+                    onChange={(e) => setGasCell(i, e.target.value)}
+                    onPaste={(e) => onPaste(i, e)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault()
+                        if (i < 11) document.getElementById(`smc-${i + 1}`)?.focus()
+                      }
+                    }}
+                    aria-invalid={msg ? true : undefined}
+                    aria-describedby={msg ? errId : undefined}
+                    className={`${inputBase} ${inputBorder(!!msg)} tabular pr-12 text-right`}
+                  />
+                  <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-ink-soft">
+                    Smc
+                  </span>
+                </div>
+                {msg && <FieldError id={errId}>{msg}</FieldError>}
+              </div>
+            </li>
+          )
+        })}
+      </ol>
+
+      <p className="mt-5 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-t border-dashed border-line pt-4 text-sm text-ink-soft" aria-live="polite">
+        <span>
+          Mesi compilati: <strong className="tabular text-ink">{gasCheck.filled}</strong> su 12. Scrivi 0 per un mese
+          senza consumi.
+        </span>
+        <span>
+          Totale: <strong className="tabular text-base text-ink">{formatSmc(gasCheck.totalSmc)}</strong>
+        </span>
+      </p>
+    </div>
+  )
+}
+
+/** Solo luce: periodo e consumi, come prima. */
+export default function MonthGrid({ cf }: { cf: ConsumptionForm }) {
+  return (
+    <div>
+      <PeriodSelector cf={cf} />
+      <ElectricityGrid cf={cf} />
     </div>
   )
 }

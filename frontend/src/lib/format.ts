@@ -1,3 +1,5 @@
+import type { IndexName } from '../types'
+
 const eur = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR', useGrouping: 'always', minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const eurCompact = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR', useGrouping: 'always', minimumFractionDigits: 0, maximumFractionDigits: 0 })
 const perKwh = new Intl.NumberFormat('it-IT', { minimumFractionDigits: 4, maximumFractionDigits: 4 })
@@ -7,6 +9,8 @@ const MONTHS = ['gen', 'feb', 'mar', 'apr', 'mag', 'giu', 'lug', 'ago', 'set', '
 
 export const formatEur = (n: number) => eur.format(n)
 export const formatEurCompact = (n: number) => eurCompact.format(n)
+const perSmc = perKwh
+export const formatEurPerSmc = (n: number) => `${perSmc.format(n)} €/Smc`
 export const formatEurPerKwh = (n: number) => `${perKwh.format(n)} €/kWh`
 /** Spread/price number with sign handling: "PUN + 0,0120" or "PUN − 0,0010" for a negative spread. */
 const priceNumber = (n: number, kind: 'fixed' | 'pun_spread' | null | undefined) =>
@@ -69,6 +73,7 @@ export const ALL_IN_HINT =
 /** Fixed selling fee (CCV): "120,00 €/anno". Zero is shown as "0,00 €/anno". */
 export const formatEurPerYear = (n: number) => `${eur.format(n)}/anno`
 export const formatEurPerMonth = (n: number) => `${eur.format(n)}/mese`
+export const formatSmc = (n: number) => `${kwh.format(n)} Smc`
 export const formatKwh = (n: number) => `${kwh.format(n)} kWh`
 
 /** "2026-09-29" → "29 set 2026" (local date, no UTC shift). */
@@ -185,3 +190,75 @@ export function durationCsvValue(item: DurationLike): number | string {
   const d = durationInfo(item)
   return d.kind === 'months' ? d.months : 'non specificata'
 }
+
+// ── Gas ────────────────────────────────────────────────────────────────────
+
+/** "PUN" / "PSV" / "Psbil". */
+export const indexLabel = (index: IndexName | null | undefined): string =>
+  index === 'pun' ? 'PUN' : index === 'psbil' ? 'Psbil' : 'PSV'
+
+type GasPriceLike = {
+  energy_price_eur_smc?: number | null
+  energy_price_kind?: 'fixed' | 'index_spread' | null
+  index?: IndexName | null
+  energy_price_after_discounts_eur_smc?: number | null
+  energy_discount_pct?: number | null
+}
+
+const gasNumber = (n: number, kind: GasPriceLike['energy_price_kind'], index: IndexName | null | undefined) =>
+  kind === 'index_spread' ? `${indexLabel(index)} ${n < 0 ? '−' : '+'} ${perKwh.format(Math.abs(n))}` : perKwh.format(n)
+
+const isNumber = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n)
+
+/** Gas price with unit: "0,4500 €/Smc" or "PSV + 0,0500 €/Smc" / "Psbil + …". "—" when missing. */
+export function formatGasPrice(
+  item: Pick<GasPriceLike, 'energy_price_kind' | 'index'> & { energy_price_eur_smc?: number | null },
+): string {
+  return isNumber(item.energy_price_eur_smc)
+    ? `${gasNumber(item.energy_price_eur_smc, item.energy_price_kind, item.index)} €/Smc`
+    : '—'
+}
+
+/** Same as energyPriceView for gas: the after-discount price as main, listed price + discount % as note. */
+export function gasPriceView(item: GasPriceLike): EnergyPriceView {
+  const { energy_price_kind: kind, index } = item
+  const listed = item.energy_price_eur_smc
+  const after = item.energy_price_after_discounts_eur_smc
+  const fmt = (n: number | null | undefined) =>
+    isNumber(n) ? `${gasNumber(n, kind, index)} €/Smc` : '—'
+  if (!isNumber(listed)) return { main: fmt(after), note: null }
+  if (!isNumber(after) || after >= listed) return { main: fmt(listed), note: null }
+  const pct =
+    isNumber(item.energy_discount_pct) && item.energy_discount_pct > 0
+      ? item.energy_discount_pct
+      : listed !== 0
+        ? Math.round((1 - after / listed) * 1000) / 10
+        : 0
+  if (!(pct > 0)) return { main: fmt(after), note: null }
+  return {
+    main: fmt(after),
+    note: `listino ${gasNumber(listed, kind, index)} · sconto ${pctFmt.format(pct)}% incluso`,
+  }
+}
+
+export function gasPriceText(item: GasPriceLike): string {
+  const v = gasPriceView(item)
+  return v.note ? `${v.main} (${v.note})` : v.main
+}
+
+/** CSV cell text without unit: "0,4500" / "PSV + 0,0500". */
+export function gasPriceCsv(n: number | null | undefined, kind: GasPriceLike['energy_price_kind'], index: IndexName | null | undefined): string | null {
+  return isNumber(n) ? gasNumber(n, kind, index) : null
+}
+
+export const GAS_ALL_IN_HINT =
+  'Costo totale diviso per gli Smc: include quota fissa (CCV), componenti regolate e altri costi. Per questo è più alto del prezzo pubblicizzato.'
+export const CCR_ESTIMATE_NOTE = 'Include una stima della componente CCR.'
+/** Label for breakdown.dispatching on gas results. */
+export const GAS_REGULATED_LABEL = 'Componenti regolate'
+/** True when estimated_components contains "ccr". */
+export const hasCcrEstimate = (item: { estimated_components?: string[] | null }): boolean =>
+  item.estimated_components?.includes('ccr') === true
+/** One plain sentence for the short "Offerte congiunte" list. */
+export const LINKED_DUAL_EXPLAINER =
+  'L’elenco è breve perché pochi fornitori hanno registrato offerte congiunte luce e gas presso ARERA.'
