@@ -192,3 +192,43 @@ ARERA export; addresses and contact details are never stored (licence and
 data-minimisation decision, see PROVENANCE.md). On the real catalogue: 318
 of 319 mercato libero retailers resolve via **arera**; the remaining one
 (VAT `03882060712`) falls back to **domain** (`rubinoenergas.it`).
+
+## Gas (v1.2.0, decided 2026-12-12; see docs/arera-data-gas.md)
+Cost compared: "vendita gas naturale" (materia gas + commercialisation),
+before VAT. Network, system charges and taxes are identical for every
+seller and excluded, as for electricity.
+- Households only: mercato libero `TIPO_CLIENTE` 01, PLACET `domestico`.
+  Condominium (03) and altri usi (02) excluded.
+- Fixed: Σ energy price × Smc + commercial quota (02/04) × Smc + fixed fees
+  (01/01) + one-off + regulated components declared by the offer −
+  unconditional discounts. Verified exact on 4G DIRETTO GAS FIX M24 CASA.
+- Variable: as fixed, with (index + spread) per month: IDX 14/10/03 → PSV,
+  15/11/04 → Psbil, from `indices.csv`, month by month over the user's
+  period (historical scenario; scaled and flat scenarios as for PUN). No
+  losses factor. IDX 06 (CMEM, tutela-linked) and 07 (Pfor) excluded.
+- Consumption tiers (CONSUMO_DA/A) are marginal, on annual Smc (verified on
+  Edison Dynamic Gas within 0.2%). CONSUMO_MIN/MAX are eligibility limits on
+  annual Smc.
+- Regulated components (`ComponentiRegolate`): CPR (04), GRAD (05) and QVD
+  (09/10) priced from `PO_Parametri_G`. QT (06/07) adds nothing to the
+  compared cost (verified: billed in the network line only). CCR (03) is
+  not in the open data: priced with a manually maintained value
+  (`ccr_eur_smc`, 0.02516 €/Smc derived from the Portale in Dec 2026),
+  committed with its source and date, and flagged on the result as an
+  estimate.
+- Discounts, instalment bonuses, durations, geo limits, break-even (against
+  PSV) and the after-discount price work as for electricity.
+- Fixed offers carrying an IDX code are excluded as inconsistent.
+
+## Dual fuel (v1.2.0, decided 2026-12-12)
+The open data links very few dual offers (4 pairs on 2026-12-11), so the
+"Luce e gas insieme" comparison shows, for the user's electricity and gas
+consumption:
+1. **Migliore combinazione**: cheapest single-fuel electricity offer + cheapest
+   single-fuel gas offer, any suppliers.
+2. **Migliore con un solo fornitore**: cheapest pair of single-fuel offers
+   from the same supplier (matched by P.IVA).
+3. **Offerte congiunte**: explicitly linked dual pairs (`OffertaDual`,
+   either direction, both parts present and eligible); cost = sum of the two
+   parts, each with its own fees and discounts. Unlinked `OFFERTA_SINGOLA=NO`
+   offers stay excluded.

@@ -1,0 +1,37 @@
+# Figures read from the official Portale Offerte calculator (ilportaleofferte.it)
+# on 2026-12-12: comune Milano, household, 1,400 Smc/year.
+# "vendita" = the "Vendita di gas naturale" line (materia gas + commercialisation, before VAT).
+# Variable offers use the Portale's forward PSV (not in open data): psv_part_eur is
+# derived from A2A Easy Gas (spread 0) and must be injected as a flat PSV in tests.
+consumption_smc: 1400
+psv_part_eur: 1237.76          # = 0.884114 €/Smc × 1400
+offers:
+  - code: 023827GSFML01XX2611W4GDD24831200
+    name: 4G DIRETTO GAS FIX M24 CASA 2611W4
+    vendita_eur: 1313.00
+    tolerance_eur: 0.01
+  - code: 000294GSVML01XXA2AEasyG261134705
+    name: A2A Easy Gas
+    vendita_eur: 1387.76
+    tolerance_eur: 0.01
+  - code: 000190GSVML13XXLGSPGX001X14XXXX5
+    name: Edison Dynamic Gas
+    vendita_eur: 1449.18
+    tolerance_eur: 3.50        # 3.08 € unexplained gap, see docs/arera-data-gas.md
+  - code: 044848GSVML02XX0000ONLINEPLUSGAS
+    name: ON LINE PLUS GAS V2   # PSV + 0.11, CCV 102 €/yr, ComponentiRegolate 03 CCR, 06 QTint, 07 QTpsv
+    vendita_eur: 1528.98         # = 1493.76 without regulated components + 35.22 € (0.02516 €/Smc)
+    tolerance_eur: 0.01
+  - code: 014629GSVML01XXGNSPUDVAR2610SAGN
+    name: NO SPREAD GAS VAR     # PSV + 0, CML 228 €/yr, ComponentiRegolate 03 CCR only
+    vendita_eur: 1500.98         # = 1465.76 + CCR 35.22 €
+    tolerance_eur: 0.01
+  - code: 000328GSVML01XX00000000000OP2030
+    name: ECOSPARK GAS          # PSV + 0.089, CCV 144 €/yr, ComponentiRegolate 06 QTint + 07 QTpsv only
+    vendita_eur: 1506.36         # = 144 + 124.60 + 1237.76: QT adds nothing
+    tolerance_eur: 0.01
+ccr_eur: 35.22                   # CCR for 1,400 Smc in Milano = 0.025157 €/Smc (not in open data)
+excluded_from_comparison:      # identical for every offer checked
+  rete_eur: 364.39
+  oneri_sistema_eur: 74.57
+  imposte_eur: 224.68          # fixed offer case
